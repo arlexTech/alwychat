@@ -64,3 +64,5 @@ opt-level = 3
 webrtc-sys = { path = "vendor/webrtc-sys" }
 # Android chat bubbles: attach a window to an activity Android started (vendor/tao/ALWYCHAT-PATCH.md).
 tao = { path = "vendor/tao" }
+# Desktop memory: a memory limit for WebKitGTK's web process (vendor/wry/ALWYCHAT-PATCH.md).
+wry = { path = "vendor/wry" }

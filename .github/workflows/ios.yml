@@ -48,7 +48,15 @@ jobs:
           # No signing: SideStore/AltStore sign the app on the phone's side. Tauri regenerates the
           # Xcode project from project.yml, so the settings go there (and in the current project).
           cd src-tauri/gen/apple
+          # "Share" → AlwyChat: the share extension (src-tauri/ios-share) as its own target,
+          # embedded in the app. Its bundle ID must start with the app's.
+          app_id=$(yq '.targets[] | select(.type == "application") | .settings.base.PRODUCT_BUNDLE_IDENTIFIER' project.yml | head -1)
+          [ -z "$app_id" ] || [ "$app_id" = null ] && app_id=com.alwy.chat
+          yq -i ".targets.AlwyShare = {\"type\": \"app-extension\", \"platform\": \"iOS\", \"deploymentTarget\": \"14.0\", \"sources\": [{\"path\": \"../../ios-share/Sources\"}], \"settings\": {\"base\": {\"PRODUCT_BUNDLE_IDENTIFIER\": \"$app_id.share\", \"INFOPLIST_FILE\": \"../../ios-share/Info.plist\", \"GENERATE_INFOPLIST_FILE\": \"NO\", \"SWIFT_VERSION\": \"5.0\", \"TARGETED_DEVICE_FAMILY\": \"1,2\", \"APPLICATION_EXTENSION_API_ONLY\": \"NO\"}}}" project.yml
+          yq -i '(.targets[] | select(.type == "application")).dependencies += [{"target": "AlwyShare", "embed": true}]' project.yml
           yq -i '(.targets[] | select(has("settings"))).settings.base += {"CODE_SIGNING_ALLOWED": "NO", "CODE_SIGNING_REQUIRED": "NO", "CODE_SIGN_IDENTITY": "", "CODE_SIGN_STYLE": "Manual", "DEVELOPMENT_TEAM": ""}' project.yml
+          command -v xcodegen >/dev/null || brew install xcodegen
+          xcodegen generate
           find . -name project.pbxproj -exec sed -i '' \
             -e 's/buildSettings = {/buildSettings = { CODE_SIGNING_ALLOWED = NO; CODE_SIGNING_REQUIRED = NO; CODE_SIGN_IDENTITY = ""; /' {} +
           echo "::notice title=signing settings::$(yq '.targets[].settings.base | with_entries(select(.key | test("SIGN|TEAM")))' -o json project.yml | tr -d '\n')"
@@ -78,6 +86,21 @@ jobs:
             exit 1
           fi
           echo "app: $app"
+          # The share extension carries the app's version, and both are fake-signed with the
+          # shared folder (app group) entitlement: SideStore/AltStore read entitlements from
+          # the binaries to register that group for the signing Apple ID.
+          command -v ldid >/dev/null || brew install ldid
+          ent=app/src-tauri/ios-share/app.entitlements
+          appex="$app/PlugIns/AlwyShare.appex"
+          if [ -d "$appex" ]; then
+            for key in CFBundleShortVersionString CFBundleVersion; do
+              plutil -replace $key -string "$(plutil -extract $key raw "$app/Info.plist")" "$appex/Info.plist"
+            done
+            ldid -S"$ent" "$appex/$(plutil -extract CFBundleExecutable raw "$appex/Info.plist")"
+          else
+            echo "::warning title=no share extension::$(ls "$app")"
+          fi
+          ldid -S"$ent" "$app/$(plutil -extract CFBundleExecutable raw "$app/Info.plist")"
           mkdir -p ipa/Payload out
           cp -R "$app" ipa/Payload/
           (cd ipa && zip -qr ../out/AlwyChat-ios-unsigned.ipa Payload)

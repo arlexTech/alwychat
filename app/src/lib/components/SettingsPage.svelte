@@ -407,6 +407,11 @@
       label: tr("Message effects"),
       hint: tr("Confetti, fireworks, hearts, snow… when a message with 🎉 🎆 💝 ❄️ arrives (works with Element)."),
     },
+    {
+      key: "still_backgrounds",
+      label: tr("Still chat backgrounds"),
+      hint: tr("Chat themes' stars, petals and bubbles stop moving. Saves battery."),
+    },
   ];
 
   const chatsToggles: Toggle[] = [

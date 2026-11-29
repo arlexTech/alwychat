@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { holdUntilLift } from "$lib/touchHold";
   import { inBody } from "$lib/layout";
   import { coreTexts } from "$lib/coreText";
   import { tr, trc } from "$lib/i18n/index.svelte";
@@ -65,6 +66,7 @@
   import { presence } from "$lib/stores/presence.svelte";
   import { profiles } from "$lib/stores/profiles.svelte";
   import { call } from "$lib/stores/call.svelte";
+  import { perfMark } from "$lib/backend";
   import CallView from "./CallView.svelte";
   import CallDock from "./CallDock.svelte";
   import PersonMenu from "./PersonMenu.svelte";
@@ -138,7 +140,7 @@
   let chipLongPressed = false;
   function chipDown(f: Folder) {
     chipLongPressed = false;
-    chipTimer = setTimeout(() => ((chipLongPressed = true), (folderEdit = f)), 500);
+    chipTimer = setTimeout(() => (holdUntilLift(), (chipLongPressed = true), (folderEdit = f)), 500);
   }
   let query = $state("");
   /** Bottom bar: chats, or spaces and their chats. */
@@ -326,14 +328,36 @@
     const ids = dmUsers.split(" ").filter(Boolean);
     void presence.refresh(ids);
     void profiles.refresh(ids);
-    const timer = setInterval(() => (presence.refresh(ids), profiles.refresh(ids)), 2 * 60 * 1000);
-    return () => clearInterval(timer);
+    // Not while the app is hidden (the WebView keeps running timers in the background): asked
+    // again as soon as it's back on screen.
+    const again = () => !document.hidden && (presence.refresh(ids), profiles.refresh(ids));
+    const timer = setInterval(again, 2 * 60 * 1000);
+    document.addEventListener("visibilitychange", again);
+    return () => (clearInterval(timer), document.removeEventListener("visibilitychange", again));
   });
 
   onMount(() => {
     chatList.start(account.user_id);
+    // Timing for docs/perf.md: when the first chat rows are on screen (logged by the core).
+    let marked = false;
+    $effect.root(() => {
+      $effect(() => {
+        if (marked || !chatList.rooms.length) return;
+        marked = true;
+        requestAnimationFrame(() => requestAnimationFrame(() => void perfMark("chat list shown", performance.now())));
+      });
+    });
     void me.refresh();
     share.start();
+    // iPhone: a chat picked among the share sheet's suggestions goes straight to its composer.
+    $effect.root(() => {
+      $effect(() => {
+        const room = share.incoming?.room;
+        if (!room) return;
+        share.deliver(room);
+        nav.openChat(room);
+      });
+    });
     connection.start();
     liveLocation.start();
     nav.attach(
@@ -632,7 +656,7 @@
   <EncryptionSheet />
 {/if}
 
-{#if share.incoming}
+{#if share.incoming && !share.incoming.room}
   {@const s = share.incoming}
   <div class="share-layer">
   <ForwardPage

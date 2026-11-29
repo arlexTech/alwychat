@@ -12,7 +12,9 @@ class MuteStore {
     if (this.#started) return;
     this.#started = true;
     void this.apply();
-    setInterval(() => void this.apply(), 60_000);
+    // Hidden: the next time the app is on screen applies what ended meanwhile (Android pushes
+    // apply them too).
+    setInterval(() => !document.hidden && void this.apply(), 60_000);
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "visible") void this.apply();
     });

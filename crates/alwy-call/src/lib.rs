@@ -12,7 +12,8 @@ mod video;
 pub use screen_audio::{ScreenApp, SoundChoice};
 pub use video::{
     CAMERA_PREVIEW, CameraPreview, FrameSink, LOCAL_CAMERA, LOCAL_SCREEN, ScreenEncoder,
-    ScreenQuality, ScreenSendStats, screen_send_stats, set_screen_preview,
+    ScreenQuality, ScreenSendStats, View as PictureView, screen_send_stats, set_screen_preview,
+    set_views,
 };
 
 use std::{
@@ -586,6 +587,19 @@ impl NativeCall {
                 shared.screen_sound_off.remove(identity);
             }
         }
+        // Not received at all while off (not only muted): no sound can slip through, no data.
+        if let Some(p) = self
+            .room
+            .remote_participants()
+            .values()
+            .find(|p| p.identity().as_str() == identity)
+        {
+            for publication in p.track_publications().values() {
+                if publication.source() == TrackSource::ScreenshareAudio {
+                    publication.set_subscribed(!off);
+                }
+            }
+        }
         apply_audio(&self.room, &self.shared);
     }
 
@@ -934,6 +948,17 @@ async fn follow(
                 publication,
                 participant,
             } => {
+                // Their screen's sound arriving while we said "no sound" (they turned it on,
+                // changed it, the call reconnected): not received.
+                if publication.source() == TrackSource::ScreenshareAudio
+                    && shared
+                        .lock()
+                        .unwrap()
+                        .screen_sound_off
+                        .contains(participant.identity().as_str())
+                {
+                    publication.set_subscribed(false);
+                }
                 if let RemoteTrack::Video(video) = track {
                     let unwatched = publication.source() == TrackSource::Screenshare
                         && shared

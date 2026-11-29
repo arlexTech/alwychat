@@ -91,6 +91,7 @@ export class MessageSearch {
     clearInterval(this.#refresh);
     void this.#updateStatus();
     this.#refresh = setInterval(async () => {
+      if (document.hidden) return;
       const before = this.status?.messages ?? 0;
       await this.#updateStatus();
       const grew = (this.status?.messages ?? 0) > before;

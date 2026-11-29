@@ -5,10 +5,12 @@
 import adapter from "@sveltejs/adapter-static";
 import { vitePreprocess } from "@sveltejs/vite-plugin-svelte";
 import process from "node:process";
+import { hoverOnlyPreprocess } from "./hover-only.js";
 
 /** @type {import('@sveltejs/kit').Config} */
 const config = {
-  preprocess: vitePreprocess(),
+  // hover-only.js: no sticky hover highlight on touch screens.
+  preprocess: [vitePreprocess(), hoverOnlyPreprocess],
   // Inject component CSS from JS instead of separate virtual CSS modules: with Vite 8 and
   // vite-plugin-svelte 7.3, those modules sometimes resolve to the raw .svelte source,
   // breaking layout and scoping ("failed to load virtual css module").

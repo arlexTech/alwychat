@@ -385,3 +385,9 @@ textarea.m-input {
 html[data-call-fullscreen] {
   --window-controls: 0px !important;
 }
+
+/* A long-press opened a menu under the finger that is still down: nothing takes that finger
+ * until it lifts (lib/touchHold.ts). */
+html[data-held] * {
+  pointer-events: none !important;
+}

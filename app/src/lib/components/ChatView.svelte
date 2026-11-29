@@ -234,8 +234,11 @@
     if (!user) return;
     void presence.refresh([user]);
     void profiles.refresh([user]);
-    const timer = setInterval(() => (presence.refresh([user]), profiles.refresh([user])), 30_000);
-    return () => clearInterval(timer);
+    // Not while the app is hidden; asked again when it's back on screen.
+    const again = () => !document.hidden && (presence.refresh([user]), profiles.refresh([user]));
+    const timer = setInterval(again, 30_000);
+    document.addEventListener("visibilitychange", again);
+    return () => (clearInterval(timer), document.removeEventListener("visibilitychange", again));
   });
   // "📚 Studying · Online · 22:14 their time": status and local time from their profile.
   const status = $derived(
@@ -632,12 +635,16 @@
     if (focused instanceof HTMLTextAreaElement && focused.closest(".composer")) focused.blur();
   }
 
-  // iPhone: WebKit there draws no screen-fixed backgrounds, so each of our bubbles gets its
-  // place on the screen and shows that slice of the chat's gradient (MessageBubble), which
-  // then flows down the screen across bubbles as elsewhere.
+  // Phones drawn edge to edge (iPhone, Android app): each of our bubbles gets its place on the
+  // screen and shows that slice of the chat's gradient (MessageBubble), which then flows down
+  // the screen across bubbles as on computers. A screen-fixed background can't do it there:
+  // iOS WebKit doesn't draw one, and the Android WebView sized it sometimes to the screen and
+  // sometimes to the body above the keyboard, depending on what it repainted (the colours
+  // jumped when typing a letter).
+  const sliced = () => document.documentElement.classList.contains("edges");
   let bubblesFrame = 0;
   function placeBubbles() {
-    if (!isIOS || bubblesFrame) return;
+    if (bubblesFrame || !sliced()) return;
     bubblesFrame = requestAnimationFrame(() => {
       bubblesFrame = 0;
       if (!scroller) return;
@@ -652,10 +659,15 @@
   }
   $effect(() => {
     void shown;
-    if (!isIOS) return;
     placeBubbles();
-    addEventListener("resize", placeBubbles);
-    return () => removeEventListener("resize", placeBubbles);
+  });
+  // The keyboard, a growing composer or a banner move the bubbles on the screen without any
+  // scroll or window resize; the first call also covers Android's `edges` arriving after start.
+  $effect(() => {
+    if (!scroller) return;
+    const seen = new ResizeObserver(() => placeBubbles());
+    seen.observe(scroller);
+    return () => seen.disconnect();
   });
 
   function onScroll() {
@@ -748,6 +760,7 @@
     followNewest();
     try {
       await sendMessage(target, body, reply, mentions, emotes.usedIn(body));
+      share.donate(room.id, title, room.avatar);
     } catch (e) {
       sendError = String(e);
       draft ||= body;

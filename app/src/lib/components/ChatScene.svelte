@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Scene } from "$lib/themes";
+  import { prefs } from "$lib/stores/prefs.svelte";
 
   /**
    * A theme's illustrated chat background: hand-drawn SVG, slowly animated (bubbles, stars,
@@ -26,7 +27,7 @@
   let height = $state(0);
   const wide = $derived(!mini && width > height * 0.75);
   /** Drawn from many blur filters and never moving: shown as a picture made once. */
-  const still = $derived(!mini && scene === "ocean");
+  const still = $derived(!mini && (scene === "ocean" || !!prefs.settings?.still_backgrounds));
 
   // The sides of a wide chat, and still scenes, are pictures made once: live SVG blurs and masks
   // cost ~250 ms every time anything on the screen changed (scrolling, typing).

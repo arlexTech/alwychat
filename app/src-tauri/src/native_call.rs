@@ -135,6 +135,11 @@ pub async fn native_call_leave() -> Result<(), String> {
         let call = CALL.lock().unwrap().take();
         if let Some(call) = call {
             call.leave().await;
+            // The engine's threads finish closing: then hand back what the call used.
+            std::thread::spawn(|| {
+                std::thread::sleep(std::time::Duration::from_secs(5));
+                crate::give_back_memory();
+            });
         }
         Ok(())
     }
@@ -420,6 +425,30 @@ pub fn native_call_screen_preview(on: bool) {
     alwy_call::set_screen_preview(on);
     #[cfg(not(target_os = "linux"))]
     let _ = on;
+}
+
+/// Where each call picture is on screen (key → [width, height, cover 0/1] in screen pixels):
+/// pictures missing here aren't made, the others no larger than their box.
+#[tauri::command]
+pub fn native_call_views(views: std::collections::HashMap<String, [u32; 3]>) {
+    #[cfg(target_os = "linux")]
+    alwy_call::set_views(
+        views
+            .into_iter()
+            .map(|(k, [width, height, cover])| {
+                (
+                    k,
+                    alwy_call::PictureView {
+                        width,
+                        height,
+                        cover: cover != 0,
+                    },
+                )
+            })
+            .collect(),
+    );
+    #[cfg(not(target_os = "linux"))]
+    let _ = views;
 }
 
 #[cfg(target_os = "linux")]

@@ -1325,5 +1325,7 @@
   "Scroll through a chat to put the keyboard away.": "Fais défiler une discussion pour ranger le clavier.",
   "Restart AlwyChat": "Redémarrer AlwyChat",
   "Quit AlwyChat": "Quitter AlwyChat",
-  "Closing the window keeps AlwyChat running so you still get notifications.": "Fermer la fenêtre laisse AlwyChat tourner pour que tu reçoives toujours les notifications."
+  "Closing the window keeps AlwyChat running so you still get notifications.": "Fermer la fenêtre laisse AlwyChat tourner pour que tu reçoives toujours les notifications.",
+  "Still chat backgrounds": "Fonds de discussion immobiles",
+  "Chat themes' stars, petals and bubbles stop moving. Saves battery.": "Les étoiles, pétales et bulles des thèmes ne bougent plus. Économise la batterie."
 }
