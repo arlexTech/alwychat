@@ -14,6 +14,8 @@
 // - a faint echo (~130 ms, quiet) gives space instead of a reverb wash.
 // Ours use the same recipe with their own notes (around A and E).
 
+import { suspendWhenQuiet } from "./audioIdle";
+
 export type CallCue = "join" | "leave" | "peerJoin" | "peerLeave" | "mute" | "unmute" | "deafen" | "undeafen" | "screen";
 
 interface Cue {
@@ -125,6 +127,8 @@ export function playCue(name: CallCue, volume = 1) {
     // before it runs again would lose their start.
     if (ctx.state === "running") play();
     else ctx.resume().then(play, () => {});
+    // The longest cue with its echo is over well within this.
+    suspendWhenQuiet(ctx, 4);
   } catch {
     // No audio output available: cues are a nicety.
   }

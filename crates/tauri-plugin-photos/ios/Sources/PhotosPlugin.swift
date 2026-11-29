@@ -1,6 +1,7 @@
 // Saves a downloaded photo or video into the Photos library ("Add to Photos" permission only).
 // Also the app's one native iOS plugin, so it hides the web view's keyboard bar (below).
 
+import Intents
 import Photos
 import PhotosUI
 import SwiftRs
@@ -19,6 +20,18 @@ struct PickArgs: Decodable {
   let kind: String
   /// Where the chosen files are copied (the app's `picked` folder).
   let dir: String
+}
+
+struct ShareArgs: Decodable {
+  /// Where the shared files are moved (the app's `picked` folder).
+  let dir: String
+}
+
+struct DonateArgs: Decodable {
+  let room: String
+  let name: String
+  /// The chat's photo (JPEG/PNG), base64.
+  let avatar: String?
 }
 
 struct CaptureArgs: Decodable {
@@ -108,6 +121,70 @@ class PhotosPlugin: Plugin {
       controller.delegate = camera
       presenter.present(controller, animated: true)
     }
+  }
+
+  /// What the share extension left (ios-share/ShareViewController.swift), taken once: files
+  /// moved into `dir`. `{text?, files: [{path, name, mime, size}], room?}`; only the newest
+  /// share counts, older ones are dropped.
+  @objc public func takeShare(_ invoke: Invoke) throws {
+    let args = try invoke.parseArgs(ShareArgs.self)
+    let fm = FileManager.default
+    var answer: [String: Any] = ["files": [[String: Any]]()]
+    guard let inbox = AppGroup.inbox,
+      let dirs = try? fm.contentsOfDirectory(at: inbox, includingPropertiesForKeys: [.creationDateKey])
+    else {
+      invoke.resolve(answer)
+      return
+    }
+    let created = { (url: URL) in
+      (try? url.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast
+    }
+    let ready = dirs.filter { fm.fileExists(atPath: $0.appendingPathComponent("share.json").path) }
+      .sorted { created($0) < created($1) }
+    if let newest = ready.last,
+      let data = try? Data(contentsOf: newest.appendingPathComponent("share.json")),
+      let share = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+    {
+      let dir = URL(fileURLWithPath: args.dir, isDirectory: true)
+      try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+      var files = [[String: Any]]()
+      for f in share["files"] as? [[String: String]] ?? [] {
+        guard let file = f["file"], let name = f["name"] else { continue }
+        let target = dir.appendingPathComponent(file)
+        guard (try? fm.moveItem(at: newest.appendingPathComponent(file), to: target)) != nil else { continue }
+        let size = (try? fm.attributesOfItem(atPath: target.path)[.size] as? NSNumber)?.uint64Value ?? 0
+        files.append(["path": target.path, "name": name, "mime": f["mime"] ?? "application/octet-stream", "size": size])
+      }
+      answer["files"] = files
+      if let text = share["text"] as? String { answer["text"] = text }
+      if let room = share["room"] as? String { answer["room"] = room }
+    }
+    // Taken ones, older ones, and any the extension never finished (over an hour old).
+    for d in dirs where ready.contains(d) || created(d) < Date(timeIntervalSinceNow: -3600) {
+      try? fm.removeItem(at: d)
+    }
+    invoke.resolve(answer)
+  }
+
+  /// Tells iOS we just wrote in this chat: it then offers the chat (name and photo) at the top
+  /// of the share sheet, and the share extension receives it (`INSendMessageIntent`).
+  @objc public func donateChat(_ invoke: Invoke) throws {
+    let args = try invoke.parseArgs(DonateArgs.self)
+    let intent = INSendMessageIntent(
+      recipients: nil,
+      outgoingMessageType: .outgoingMessageText,
+      content: nil,
+      speakableGroupName: INSpeakableString(spokenPhrase: args.name),
+      conversationIdentifier: args.room,
+      serviceName: nil,
+      sender: nil,
+      attachments: nil)
+    if let avatar = args.avatar, let data = Data(base64Encoded: avatar) {
+      intent.setImage(INImage(imageData: data), forParameterNamed: \.speakableGroupName)
+    }
+    let interaction = INInteraction(intent: intent, response: nil)
+    interaction.direction = .outgoing
+    interaction.donate { _ in invoke.resolve() }
   }
 
   @objc public func save(_ invoke: Invoke) throws {

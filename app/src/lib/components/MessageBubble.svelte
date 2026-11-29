@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { holdUntilLift } from "$lib/touchHold";
   import { encryption } from "$lib/stores/encryption.svelte";
   import Copy from "@lucide/svelte/icons/copy";
   import LinkIcon from "@lucide/svelte/icons/link";
@@ -285,6 +286,7 @@
     if (onLongPress || hasMenu) {
       pressTimer = setTimeout(() => {
         navigator.vibrate?.(10);
+        holdUntilLift();
         if (onLongPress) onLongPress(linkAt(event.target));
         else openMenu(event);
       }, 450);
@@ -384,6 +386,7 @@
     chipTimer = setTimeout(() => {
       chipPressed = true;
       navigator.vibrate?.(10);
+      holdUntilLift();
       reactionsFor = key;
     }, 450);
   }
@@ -846,10 +849,12 @@
     background-attachment: fixed;
     color: white;
   }
-  /* iOS WebKit doesn't support fixed backgrounds (bubbles were drawn without their colour at
-   * times): the gradient is sized to the screen and each bubble shows its own slice of it, from
-   * its place on the screen (`--bubble-y`, set by ChatView while scrolling). */
-  :global(html.ios) .own .bubble {
+  /* Phones drawn edge to edge (iPhone, Android app): no screen-fixed background (iOS WebKit
+   * drew bubbles without colour at times; the Android WebView sized it to the screen or to the
+   * part above the keyboard depending on what it repainted). The gradient is sized to the app
+   * and each bubble shows its own slice of it, from its place on the screen (`--bubble-y`, set
+   * by ChatView while scrolling). */
+  :global(html.edges) .own .bubble {
     background-attachment: scroll;
     background-size: 100% var(--app-height, 100vh);
     background-position: 0 calc(-1 * var(--bubble-y, 0px));

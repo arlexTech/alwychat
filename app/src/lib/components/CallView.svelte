@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { holdUntilLift } from "$lib/touchHold";
   import { tr, trn } from "$lib/i18n/index.svelte";
   import ChevronDown from "@lucide/svelte/icons/chevron-down";
   import Mic from "@lucide/svelte/icons/mic";
@@ -261,6 +262,7 @@
     pressTimer = setTimeout(() => {
       longPressed = true;
       navigator.vibrate?.(10);
+      holdUntilLift();
       call.openMenu(person(t), e);
     }, 450);
   }
@@ -551,7 +553,7 @@
             <video class="backdrop" aria-hidden="true" use:video={f.camera} autoplay playsinline muted class:mirror={mirrored(f)}></video>
             <video class="contain" use:video={f.camera} autoplay playsinline muted class:mirror={mirrored(f)}></video>
           {:else if f.cameraFrames}
-            <div class="backdrop" aria-hidden="true"><NativeVideo frames={f.cameraFrames} mirror={mirrored(f)} /></div>
+            <div class="backdrop" aria-hidden="true"><NativeVideo backdrop frames={f.cameraFrames} mirror={mirrored(f)} /></div>
             <NativeVideo frames={f.cameraFrames} mirror={mirrored(f)} contain />
           {/if}
         {:else}
@@ -701,7 +703,7 @@
 
     {#snippet picture(t: Tile, small: boolean)}
       {#if t.cameraFrames}
-        <div class="backdrop" aria-hidden="true"><NativeVideo frames={t.cameraFrames} mirror={mirrored(t)} /></div>
+        <div class="backdrop" aria-hidden="true"><NativeVideo backdrop frames={t.cameraFrames} mirror={mirrored(t)} /></div>
         <NativeVideo frames={t.cameraFrames} mirror={mirrored(t)} contain onsize={(w, h) => noteRatio(t.id, w, h)} />
       {:else if t.camera}
         <!-- svelte-ignore a11y_media_has_caption -->

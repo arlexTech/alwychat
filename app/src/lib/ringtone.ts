@@ -2,6 +2,7 @@
 // Android plays the phone's own ringtone instead: the webview's sound and vibration only work
 // after a tap on the page, and the ringtone follows the ring / vibrate / silent mode.
 import { isAndroid, isTauri, ringInApp } from "$lib/backend";
+import { suspendWhenQuiet } from "./audioIdle";
 
 const nativeRing = isAndroid && isTauri;
 
@@ -48,6 +49,7 @@ export function startRinging() {
 
 export function stopRinging() {
   if (nativeRing) ringInApp(false).catch(() => {});
+  if (context) suspendWhenQuiet(context);
   clearInterval(timer);
   timer = undefined;
   navigator.vibrate?.(0);

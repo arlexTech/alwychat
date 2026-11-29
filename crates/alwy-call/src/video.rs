@@ -45,6 +45,54 @@ pub fn set_screen_preview(on: bool) {
     SCREEN_PREVIEW.store(on, Ordering::Relaxed);
 }
 
+/// Where the UI shows each picture right now: key → (width, height in screen pixels, `cover`:
+/// the picture fills the box and is cropped, else it fits inside). A key missing here is on no
+/// screen (window minimised, tile scrolled away, nobody watching): its frames aren't converted
+/// at all. Pictures are made no larger than their box, so a camera in a small tile costs a small
+/// JPEG, and full screen gets the full picture again.
+static VIEWS: Mutex<Option<std::collections::HashMap<String, View>>> = Mutex::new(None);
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct View {
+    pub width: u32,
+    pub height: u32,
+    pub cover: bool,
+}
+
+pub fn set_views(views: std::collections::HashMap<String, View>) {
+    *VIEWS.lock().unwrap() = Some(views);
+}
+
+/// The box `key` is shown in, if any. Before the UI has said anything (`None`), every picture is
+/// made at its own limit, as before.
+fn view_of(key: &str) -> Result<View, ()> {
+    match &*VIEWS.lock().unwrap() {
+        None => Ok(View {
+            width: u32::MAX,
+            height: u32::MAX,
+            cover: false,
+        }),
+        Some(views) => views.get(key).copied().ok_or(()),
+    }
+}
+
+/// Size of a `w`×`h` picture shown in `view`, at most `max`, shape kept, even sides.
+fn fitted(w: u32, h: u32, view: View, max: (u32, u32)) -> (u32, u32) {
+    let (wf, hf) = (f64::from(w), f64::from(h));
+    let to_view = if view.cover {
+        f64::max(f64::from(view.width) / wf, f64::from(view.height) / hf)
+    } else {
+        f64::min(f64::from(view.width) / wf, f64::from(view.height) / hf)
+    };
+    let to_max = f64::min(f64::from(max.0) / wf, f64::from(max.1) / hf);
+    let scale = to_view.min(to_max).min(1.0);
+    // Even sizes: the converters work on 2×2 chroma blocks.
+    (
+        ((wf * scale) as u32 & !1).max(2),
+        ((hf * scale) as u32 & !1).max(2),
+    )
+}
+
 /// Turns frames into JPEGs for the UI, at most `fps` a second and no larger than `max`.
 /// With `workers` > 1 the JPEGs are made on that many threads (a 1080p one takes ~20 ms: one
 /// thread alone can't keep up with a 60 fps screen share); a frame finished after a newer one
@@ -115,6 +163,7 @@ impl Preview {
     }
 
     fn offer(&mut self, buffer: &dyn VideoBuffer) {
+        let Ok(view) = view_of(&self.key) else { return };
         let now = Instant::now();
         // 2 ms of slack: frames arriving exactly at the rate aren't skipped for jitter.
         if self
@@ -133,13 +182,7 @@ impl Preview {
         if w == 0 || h == 0 {
             return;
         }
-        let scale = f64::min(
-            1.0,
-            f64::min(self.max.0 as f64 / w as f64, self.max.1 as f64 / h as f64),
-        );
-        // Even sizes: the converters work on 2×2 chroma blocks.
-        let tw = ((w as f64 * scale) as u32 & !1).max(2);
-        let th = ((h as f64 * scale) as u32 & !1).max(2);
+        let (tw, th) = fitted(w, h, view, self.max);
         let mut i420 = buffer.to_i420();
         if (tw, th) != (w, h) {
             i420 = i420.scale(tw as i32, th as i32);
@@ -827,5 +870,42 @@ impl CameraPreview {
             .await
             .map_err(|_| "the camera stopped".to_owned())??;
         Ok(Self { stop })
+    }
+}
+
+#[cfg(test)]
+mod view_tests {
+    use super::*;
+
+    #[test]
+    fn pictures_fit_their_box() {
+        let small = View {
+            width: 400,
+            height: 300,
+            cover: false,
+        };
+        // 1280×720 camera in a 400×300 tile, fitted: as wide as the tile.
+        assert_eq!(fitted(1280, 720, small, (1280, 720)), (400, 224));
+        // Cropped to fill it: as tall as the tile.
+        assert_eq!(
+            fitted(
+                1280,
+                720,
+                View {
+                    cover: true,
+                    ..small
+                },
+                (1280, 720)
+            ),
+            (532, 300)
+        );
+        // Never larger than the source nor the limit.
+        let huge = View {
+            width: 4000,
+            height: 3000,
+            cover: false,
+        };
+        assert_eq!(fitted(640, 480, huge, (1280, 720)), (640, 480));
+        assert_eq!(fitted(2560, 1440, huge, (1920, 1080)), (1920, 1080));
     }
 }

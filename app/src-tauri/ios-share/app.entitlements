@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- The folder the share extension and the app both see (fake-signed into both by the iOS
+     workflow; SideStore/AltStore register it for the signing Apple ID, under their own name). -->
+<plist version="1.0">
+<dict>
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>group.com.alwy.chat</string>
+	</array>
+</dict>
+</plist>

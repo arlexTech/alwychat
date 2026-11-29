@@ -817,7 +817,15 @@ class CallStore {
       for (const key of await callKeys(room.id)) void keys.add(key).catch((e) => console.warn("call key", e));
       lk.on(RoomEvent.ParticipantConnected, () => this.#sync())
         .on(RoomEvent.ParticipantDisconnected, () => this.#sync())
-        .on(RoomEvent.TrackSubscribed, (track, _publication, participant) => {
+        .on(RoomEvent.TrackSubscribed, (track, publication, participant) => {
+          // A share (or its sound) that arrives after "Stop watching" / "no sound" — they turned
+          // their screen sound on, changed it, or the call reconnected — stays off.
+          const id = participant.identity;
+          const unwanted =
+            (publication.source === Track.Source.ScreenShare && this.unwatched.has(id)) ||
+            (publication.source === Track.Source.ScreenShareAudio && this.screenSoundOff.has(id));
+          if (unwanted) return void publication.setSubscribed(false);
+          if (publication.source === Track.Source.ScreenShareAudio) participant.setVolume(loudness(this.screenVolumeOf(id)), Track.Source.ScreenShareAudio);
           this.#attachAudio(track);
           this.#applyVolume(participant);
           this.#sync();

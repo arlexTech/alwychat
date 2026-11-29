@@ -1873,13 +1873,16 @@ struct Picked {
 }
 
 /// What another app shared with us ("Share" → AlwyChat), taken once; files are copied like
-/// picked ones. Android only (empty elsewhere).
+/// picked ones. Android and iPhone (empty elsewhere).
 #[derive(Default, serde::Serialize, serde::Deserialize)]
 struct Share {
     #[serde(default)]
     text: Option<String>,
     #[serde(default)]
     files: Vec<Picked>,
+    /// iPhone: the chat picked among the share sheet's suggestions (no chat picker then).
+    #[serde(default)]
+    room: Option<String>,
 }
 
 #[tauri::command]
@@ -1893,10 +1896,41 @@ async fn take_share(app: tauri::AppHandle) -> Result<Share, String> {
             .await
             .map_err(|e| e.to_string())
     }
-    #[cfg(not(target_os = "android"))]
+    #[cfg(target_os = "ios")]
+    {
+        tauri_plugin_photos::take_share(&app, &picked_dir(&app)?).await
+    }
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
         let _ = app;
         Ok(Share::default())
+    }
+}
+
+/// iPhone: we just wrote in this chat; iOS then suggests it in the share sheet (with its photo,
+/// fetched here, `avatar` = its mxc URL). No-op elsewhere.
+#[tauri::command]
+async fn donate_chat(
+    app: tauri::AppHandle,
+    core: State<'_, AppCore>,
+    room_id: String,
+    name: String,
+    avatar: Option<String>,
+) -> Result<(), String> {
+    #[cfg(target_os = "ios")]
+    {
+        use base64::Engine;
+        let photo = match avatar {
+            Some(mxc) => core.thumbnail(&mxc, 192).await.ok(),
+            None => None,
+        };
+        let photo = photo.map(|b| base64::engine::general_purpose::STANDARD.encode(b));
+        tauri_plugin_photos::donate_chat(&app, &room_id, &name, photo).await
+    }
+    #[cfg(not(target_os = "ios"))]
+    {
+        let _ = (app, core, room_id, name, avatar);
+        Ok(())
     }
 }
 
@@ -2840,6 +2874,13 @@ fn launch_call(app: tauri::AppHandle) -> Option<CallLink> {
 }
 
 /// The chat whose notification launched the app, if any.
+/// Timing notes from the page (docs/perf.md): the log's time stamp says when, `ms` is since the
+/// page started.
+#[tauri::command]
+fn perf_mark(name: String, ms: f64) {
+    tracing::info!("perf: {name} at {ms:.0} ms after the page started");
+}
+
 /// Settings → About "Restart AlwyChat": closing the window only hides it (it keeps notifying).
 #[cfg(desktop)]
 #[tauri::command]
@@ -2948,6 +2989,67 @@ async fn notification_labels(
     Ok(())
 }
 
+/// Memory settings that must come before any thread starts (`main`).
+///
+/// glibc gives every thread that allocates its own memory pool (up to 8 per core), and a pool
+/// keeps what it once held: the call engine's and Tokio's many threads left hundreds of MB that
+/// nothing used. Two pools serve this app as fast (measured: a video call needed 75 MB less, and
+/// 65 MB less was left after it; no CPU difference).
+#[allow(unsafe_code)] // glibc's own setting, no memory handed over; no thread runs yet.
+pub fn before_threads() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    unsafe {
+        libc::mallopt(libc::M_ARENA_MAX, 2);
+    }
+    // WebKit's web process memory limit, read by our wry patch when it creates the context
+    // (see `webkit_memory_limits` for the network process). WebKit's own default is 3 GB, so
+    // it only started cleaning up past 1 GB: after a day the page held ~800 MB. 512 MB: cleanup
+    // from ~170 MB on (browsing 20 chats: 760 → 560 MB for the whole app, no idle CPU cost).
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("ALWY_WEBKIT_WEB_MB").is_none() {
+        unsafe { std::env::set_var("ALWY_WEBKIT_WEB_MB", "512") };
+    }
+}
+
+/// Hand memory freed inside the process back to the system (glibc keeps it otherwise): after a
+/// call, and every few minutes (`watch_memory`). Takes a few milliseconds.
+#[allow(unsafe_code)] // glibc call without arguments that point anywhere.
+pub fn give_back_memory() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    unsafe {
+        libc::malloc_trim(0);
+    }
+}
+
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+fn watch_memory() {
+    let _ = std::thread::Builder::new()
+        .name("give-back-memory".into())
+        .spawn(|| {
+            loop {
+                std::thread::sleep(std::time::Duration::from_secs(120));
+                give_back_memory();
+            }
+        });
+}
+
+/// WebKitGTK's network process memory (computers). WebKit's default limit is 3 GB and it only
+/// cleans up past a third of it: after a day this process held 660 MB. With a limit it drops
+/// what it can rebuild from about a third of it on; it never stops the process for it (no
+/// kill threshold). The web process gets the same through our wry patch (`before_threads`).
+#[cfg(target_os = "linux")]
+fn webkit_memory_limits() -> webkit2gtk::MemoryPressureSettings {
+    let mb = |name: &str, default: u32| {
+        std::env::var(name)
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(default)
+    };
+    let mut settings = webkit2gtk::MemoryPressureSettings::new();
+    settings.set_memory_limit(mb("ALWY_WEBKIT_NET_MB", 160));
+    settings
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     #[cfg_attr(target_os = "android", allow(unused_variables))]
@@ -3019,6 +3121,11 @@ pub fn run() {
         init_android_tls()?;
         // The window (tauri.conf.json has `create: false`): Android makes one per activity
         // once each says it exists (bubbles.rs).
+        // Before the first web view: the network process starts with it.
+        #[cfg(target_os = "linux")]
+        webkit2gtk::WebsiteDataManager::set_memory_pressure_settings(&mut webkit_memory_limits());
+        #[cfg(all(target_os = "linux", target_env = "gnu"))]
+        watch_memory();
         #[cfg(not(target_os = "android"))]
         if let Some(config) = app.config().app.windows.first() {
             tauri::WebviewWindowBuilder::from_config(app.handle(), config)?.build()?;
@@ -3186,6 +3293,11 @@ pub fn run() {
                     } else if let Some(call) = call_link(&url) {
                         let _ = handle.emit("call-link", call);
                     } else if url.scheme() == alwy_core::session::REDIRECT_SCHEME
+                        && url.path() == "/share"
+                    {
+                        // iPhone's share extension opened us: the share waits in its folder.
+                        let _ = handle.emit("share-arrived", ());
+                    } else if url.scheme() == alwy_core::session::REDIRECT_SCHEME
                         && !handle.state::<AppCore>().handle_login_redirect(url)
                     {
                         tracing::warn!("sign-in redirect with no sign-in in progress");
@@ -3277,6 +3389,7 @@ pub fn run() {
             native_call::native_call_set_camera,
             native_call::native_call_set_screen,
             native_call::native_call_screen_preview,
+            native_call::native_call_views,
             native_call::native_call_screen_stats,
             native_call::native_call_screen_quality,
             native_call::native_call_screen_sound,
@@ -3426,6 +3539,7 @@ pub fn run() {
             unified_push,
             use_unified_push,
             launch_room,
+            perf_mark,
             #[cfg(desktop)]
             restart_app,
             #[cfg(desktop)]
@@ -3444,6 +3558,7 @@ pub fn run() {
             send_file,
             pick_files,
             take_share,
+            donate_chat,
             take_keyboard_content,
             capture,
             send_picked,
@@ -3836,6 +3951,13 @@ fn enable_media_capture(app: &tauri::App) -> tauri::Result<()> {
         let view = webview.inner();
         if let Some(settings) = WebViewExt::settings(&view) {
             settings.set_enable_media_stream(true);
+        }
+        // An app, not a browser: no pages kept to go back to, a small memory cache.
+        if let Some(context) = view.context() {
+            // (DocumentViewer saved 35 MB more but has no memory cache: avatars and photos
+            // were fetched again each time a row was drawn.)
+            use webkit2gtk::{CacheModel, WebContextExt};
+            context.set_cache_model(CacheModel::DocumentBrowser);
         }
         view.connect_permission_request(|_, request| {
             if request

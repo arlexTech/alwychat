@@ -90,7 +90,62 @@ static SANITIZER: LazyLock<Builder<'static>> = LazyLock::new(|| {
 pub(crate) fn formatted(body: Option<&FormattedBody>) -> Option<String> {
     let body = body.filter(|f| f.format == MessageFormat::Html)?;
     let html = SANITIZER.clean(&body.body).to_string();
-    (!html.trim().is_empty()).then_some(html)
+    (!html.trim().is_empty()).then(|| link_text_urls(&html))
+}
+
+/// Sanitised HTML with the plain URLs in its text made links, like plain-text messages get
+/// (`linkify`): a message sent with formatting (Markdown, a mention…) left its pasted links as
+/// text. Text inside links, code and code blocks is left as it is.
+fn link_text_urls(html: &str) -> String {
+    let mut out = String::with_capacity(html.len());
+    // How many <a>, <code> or <pre> we're inside.
+    let mut skip = 0usize;
+    let mut rest = html;
+    while !rest.is_empty() {
+        if rest.starts_with('<') {
+            let end = rest.find('>').map_or(rest.len(), |i| i + 1);
+            let tag = &rest[..end];
+            let closing = tag.starts_with("</");
+            let name: String = tag
+                .trim_start_matches(['<', '/'])
+                .chars()
+                .take_while(|c| c.is_ascii_alphanumeric())
+                .collect::<String>()
+                .to_ascii_lowercase();
+            if matches!(name.as_str(), "a" | "code" | "pre") && !tag.ends_with("/>") {
+                if closing {
+                    skip = skip.saturating_sub(1);
+                } else {
+                    skip += 1;
+                }
+            }
+            out.push_str(tag);
+            rest = &rest[end..];
+            continue;
+        }
+        let end = rest.find('<').unwrap_or(rest.len());
+        let text = &rest[..end];
+        rest = &rest[end..];
+        if skip > 0 || !text.contains("http") {
+            out.push_str(text);
+            continue;
+        }
+        // The serializer escapes text: back to plain, linkify, escape again.
+        let plain = text
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&quot;", "\"")
+            .replace("&nbsp;", "\u{a0}")
+            .replace("&amp;", "&");
+        match linkify(&plain) {
+            // linkify turns line breaks into <br>; in HTML they're already tags of their own,
+            // and a newline in the text is only a space (a literal `<` is escaped, so every
+            // `<br>` here came from a newline).
+            Some(linked) => out.push_str(&linked.replace("<br>", "\n")),
+            None => out.push_str(text),
+        }
+    }
+    out
 }
 
 /// Byte ranges of the http(s) URLs in plain text.
@@ -207,6 +262,29 @@ mod tests {
             Some("http://new.example/x")
         );
         assert_eq!(first_link("nothing"), None);
+    }
+
+    #[test]
+    fn links_urls_in_formatted_text() {
+        assert_eq!(
+            clean("<strong>vu</strong> ? https://play.google.com/x?id=a&amp;b=1 !").as_deref(),
+            Some(
+                "<strong>vu</strong> ? <a href=\"https://play.google.com/x?id=a&amp;b=1\" \
+                 rel=\"noopener noreferrer\">https://play.google.com/x?id=a&amp;b=1</a> !"
+            )
+        );
+        // Line breaks stay as they were (no extra blank line).
+        assert_eq!(
+            clean("users<br />\nhttps://a.example/x").as_deref(),
+            Some("users<br>\n<a href=\"https://a.example/x\" rel=\"noopener noreferrer\">https://a.example/x</a>")
+        );
+        // Already a link, or code: unchanged.
+        let linked = "<a href=\"https://a.example/\" rel=\"noopener noreferrer\">https://a.example/</a>";
+        assert_eq!(clean(linked).as_deref(), Some(linked));
+        assert_eq!(
+            clean("<code>https://a.example/</code>").as_deref(),
+            Some("<code>https://a.example/</code>")
+        );
     }
 
     #[test]

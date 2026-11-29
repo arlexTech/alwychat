@@ -7,11 +7,13 @@
   import TitleBar from "$lib/components/TitleBar.svelte";
   import { hasTitlebar } from "$lib/backend";
   import { watchAway } from "$lib/away";
+  import { watchTouchHold } from "$lib/touchHold";
 
   prefs.load().catch(() => {});
   emojiStyle.start();
   appLock.start().catch(() => {});
   watchAway();
+  watchTouchHold();
 
   let { children } = $props();
 

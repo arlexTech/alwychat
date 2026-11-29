@@ -1,5 +1,6 @@
 import { defineConfig } from "vite";
 import { sveltekit } from "@sveltejs/kit/vite";
+import { hoverOnly } from "./hover-only.js";
 // @ts-expect-error type error without @types/node package
 import process from "node:process";
 const host = process.env.TAURI_DEV_HOST;
@@ -11,6 +12,8 @@ const webPort = Number(process.env.ALWY_DEV_PORT || 8090);
 // https://vite.dev/config/
 export default defineConfig(() => ({
   plugins: [sveltekit()],
+  // No sticky hover highlight on touch screens (app.css; components: svelte.config.js).
+  css: { postcss: { plugins: [hoverOnly()] } },
 
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
   //

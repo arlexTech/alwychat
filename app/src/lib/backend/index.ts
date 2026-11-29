@@ -271,6 +271,8 @@ export const onDraft = (handler: (change: { room_id: string; draft: Draft | null
 /** A notification was tapped: open this chat. */
 export const onOpenRoom = (handler: (roomId: string) => void) =>
   listen<string>("open-room", (e) => handler(e.payload));
+/** A timing note in the app's log ("perf: <name> at <ms> ms after the page started"). */
+export const perfMark = (name: string, ms: number) => invoke<void>("perf_mark", { name, ms }).catch(() => {});
 /** Computers: start AlwyChat again / close it for good (the window's ✕ only hides it). */
 export const restartApp = () => invoke<void>("restart_app");
 export const quitApp = () => invoke<void>("quit_app");
@@ -725,6 +727,9 @@ export const nativeCallSetScreenSound = (choice: SoundChoice) => invoke<void>("n
 export const nativeCallWatchScreen = (identity: string, watch: boolean, sound: boolean, volume: number) =>
   invoke<void>("native_call_watch_screen", { identity, watch, sound, volume });
 export const nativeCallScreenPreview = (on: boolean) => invoke<void>("native_call_screen_preview", { on });
+/** Where each native call picture is shown: key → [width, height, cover 0/1] in screen pixels. */
+export const nativeCallViews = (views: Record<string, [number, number, number]>) =>
+  invoke<void>("native_call_views", { views });
 export const nativeCallLeave = () => invoke<void>("native_call_leave");
 export const nativeCallSetMic = (on: boolean) => invoke<void>("native_call_set_mic", { on });
 export const nativeCallSetDeafened = (deafened: boolean) => invoke<void>("native_call_set_deafened", { deafened });
@@ -1292,6 +1297,8 @@ export interface Settings {
   /** Leave deleted messages out of chats (chats can override it on this device). */
   hide_deleted: boolean;
   scroll_hides_keyboard: boolean;
+  /** Chat themes' backgrounds stand still (this device). */
+  still_backgrounds: boolean;
 }
 /** Android: dark system bar icons on a light theme, and the colour behind the bars. */
 export const setSystemBars = (light: boolean, background: string) =>
@@ -1560,8 +1567,15 @@ export const sendReport = (roomId: string, message: string, includeLog: boolean)
 export interface IncomingShare {
   text?: string | null;
   files: Picked[];
+  /** iPhone: the chat picked among the share sheet's suggestions. */
+  room?: string | null;
 }
 export const takeShare = () => invoke<IncomingShare>("take_share");
+/** iPhone: the share extension opened the app; the share waits to be taken. */
+export const onShareArrived = (handler: () => void) => listen("share-arrived", handler);
+/** iPhone: we wrote in this chat, so the share sheet suggests it (no-op elsewhere). */
+export const donateChat = (roomId: string, name: string, avatar: string | null) =>
+  invoke<void>("donate_chat", { roomId, name, avatar });
 /** Android: images, GIFs and stickers the keyboard inserted, copied like picked files. */
 export const takeKeyboardContent = () => invoke<IncomingShare>("take_keyboard_content");
 export const sendLocation = (roomId: string, geoUri: string, description = "") =>

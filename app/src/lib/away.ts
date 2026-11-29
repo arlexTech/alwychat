@@ -5,8 +5,10 @@
 // Marked as `<html data-away>` for the styles.
 import { touchKeyboard } from "$lib/backend";
 
-/** Untouched for this long = nobody is looking. */
-const IDLE_MS = 2 * 60 * 1000;
+/** Untouched for this long = nobody is looking. Phones sooner: while a chat theme moves, the
+ *  WebView composes the whole screen at the display's rate (~1.6 processor cores measured on a
+ *  OnePlus Ace 2 Pro, whatever is redrawn), so reading a chat for a minute cost real battery. */
+const IDLE_MS = touchKeyboard ? 20 * 1000 : 2 * 60 * 1000;
 
 let started = false;
 export function watchAway() {
