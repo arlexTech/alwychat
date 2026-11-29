@@ -146,13 +146,20 @@ class ShareViewController: UIViewController {
     }
   }
 
-  /// Extensions may not open other apps through the API; the application object up the
-  /// responder chain still does (APPLICATION_EXTENSION_API_ONLY is off for this target).
+  /// Extensions may not open other apps through the API (and must be built extension-only), but
+  /// the application object up the responder chain still answers `open(_:options:completionHandler:)`.
+  /// It's called through the Objective-C runtime, since the compiler hides it from extensions.
   private func openApp(_ url: URL) -> Bool {
+    typealias Open = @convention(c) (
+      AnyObject, Selector, NSURL, NSDictionary, (@convention(block) (Bool) -> Void)?
+    ) -> Void
+    let selector = NSSelectorFromString("openURL:options:completionHandler:")
     var responder: UIResponder? = self
     while let r = responder {
-      if let app = r as? UIApplication {
-        app.open(url, options: [:], completionHandler: nil)
+      if NSStringFromClass(type(of: r)).contains("Application"), r.responds(to: selector),
+        let imp = r.method(for: selector)
+      {
+        unsafeBitCast(imp, to: Open.self)(r, selector, url as NSURL, NSDictionary(), nil)
         return true
       }
       responder = r.next
