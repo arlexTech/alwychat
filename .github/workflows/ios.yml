@@ -52,7 +52,7 @@ jobs:
           # embedded in the app. Its bundle ID must start with the app's.
           app_id=$(yq '.targets[] | select(.type == "application") | .settings.base.PRODUCT_BUNDLE_IDENTIFIER' project.yml | head -1)
           [ -z "$app_id" ] || [ "$app_id" = null ] && app_id=com.alwy.chat
-          yq -i ".targets.AlwyShare = {\"type\": \"app-extension\", \"platform\": \"iOS\", \"deploymentTarget\": \"14.0\", \"sources\": [{\"path\": \"../../ios-share/Sources\"}], \"settings\": {\"base\": {\"PRODUCT_BUNDLE_IDENTIFIER\": \"$app_id.share\", \"INFOPLIST_FILE\": \"../../ios-share/Info.plist\", \"GENERATE_INFOPLIST_FILE\": \"NO\", \"SWIFT_VERSION\": \"5.0\", \"TARGETED_DEVICE_FAMILY\": \"1,2\", \"APPLICATION_EXTENSION_API_ONLY\": \"NO\"}}}" project.yml
+          yq -i ".targets.AlwyShare = {\"type\": \"app-extension\", \"platform\": \"iOS\", \"deploymentTarget\": \"14.0\", \"sources\": [{\"path\": \"../../ios-share/Sources\"}], \"settings\": {\"base\": {\"PRODUCT_BUNDLE_IDENTIFIER\": \"$app_id.share\", \"INFOPLIST_FILE\": \"../../ios-share/Info.plist\", \"GENERATE_INFOPLIST_FILE\": \"NO\", \"SWIFT_VERSION\": \"5.0\", \"TARGETED_DEVICE_FAMILY\": \"1,2\", \"APPLICATION_EXTENSION_API_ONLY\": \"YES\"}}}" project.yml
           yq -i '(.targets[] | select(.type == "application")).dependencies += [{"target": "AlwyShare", "embed": true}]' project.yml
           yq -i '(.targets[] | select(has("settings"))).settings.base += {"CODE_SIGNING_ALLOWED": "NO", "CODE_SIGNING_REQUIRED": "NO", "CODE_SIGN_IDENTITY": "", "CODE_SIGN_STYLE": "Manual", "DEVELOPMENT_TEAM": ""}' project.yml
           command -v xcodegen >/dev/null || brew install xcodegen
