@@ -2,9 +2,7 @@ import { SvelteMap } from "svelte/reactivity";
 import { profileExtras, type ProfileExtras } from "$lib/backend";
 import { tr } from "$lib/i18n/index.svelte";
 import { timeInZone } from "$lib/format";
-
-/** Profiles are re-read at most this often per person. */
-const FRESH_MS = 2 * 60 * 1000;
+import { isBridged } from "./presence.svelte";
 
 const ourZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
@@ -16,11 +14,12 @@ class Profiles {
   #now = $state(Date.now());
   #timer: ReturnType<typeof setInterval> | undefined;
 
-  /** Fetch these people's profiles unless read recently (`force`: anyway). */
-  async refresh(userIds: string[], force = false) {
+  /** Fetch the profiles (status, time zone: not in the chat's member data) of those of these
+   * people not read within `maxAgeMs` (0: anyway). */
+  async refresh(userIds: string[], maxAgeMs: number) {
     const now = Date.now();
     const ids = [...new Set(userIds)].filter(
-      (id) => id && (force || now - (this.#fetchedAt.get(id) ?? 0) > FRESH_MS),
+      (id) => id && !isBridged(id) && now - (this.#fetchedAt.get(id) ?? 0) > maxAgeMs,
     );
     if (!ids.length) return;
     for (const id of ids) this.#fetchedAt.set(id, now);

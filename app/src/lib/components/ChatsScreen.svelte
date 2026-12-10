@@ -111,6 +111,11 @@
 
   let { account, onSignOut }: { account: Account; onSignOut: () => void } = $props();
 
+  /** The chat list's people: presence asked at most this often per person, profiles (status,
+   * time zone) more rarely. */
+  const LIST_PRESENCE_MS = 5 * 60_000;
+  const LIST_PROFILE_MS = 15 * 60_000;
+
   type Filter = "all" | "unread" | "people" | "groups" | "pinned" | "archived";
   const filters: { id: Filter; label: string }[] = [
     { id: "all", label: tr("All") },
@@ -316,7 +321,8 @@
     }
   }
 
-  // Green dots on 1:1 chats: ask about the people of the first ones every couple of minutes.
+  // Green dots on 1:1 chats: ask about the people of the first ones every few minutes. The list
+  // changes order with every message: the stores skip whoever was asked recently.
   const dmUsers = $derived(
     chatList.rooms
       .filter((r) => r.is_dm && r.dm_user)
@@ -326,12 +332,12 @@
   );
   $effect(() => {
     const ids = dmUsers.split(" ").filter(Boolean);
-    void presence.refresh(ids);
-    void profiles.refresh(ids);
+    const ask = () => (presence.refresh(ids, LIST_PRESENCE_MS), profiles.refresh(ids, LIST_PROFILE_MS));
+    void ask();
     // Not while the app is hidden (the WebView keeps running timers in the background): asked
     // again as soon as it's back on screen.
-    const again = () => !document.hidden && (presence.refresh(ids), profiles.refresh(ids));
-    const timer = setInterval(again, 2 * 60 * 1000);
+    const again = () => !document.hidden && ask();
+    const timer = setInterval(again, LIST_PRESENCE_MS);
     document.addEventListener("visibilitychange", again);
     return () => (clearInterval(timer), document.removeEventListener("visibilitychange", again));
   });

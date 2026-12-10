@@ -31,6 +31,7 @@
   const SPEEDS = [1, 1.5, 2];
 
   let audio: HTMLAudioElement;
+  let wave: HTMLDivElement;
   let paused = $state(true);
   let current = $state(0);
   let duration = $state(0);
@@ -41,12 +42,15 @@
   // Nothing is downloaded until the first tap, the same way on every system: a chat full of
   // voice messages used to fetch them all as soon as they were on screen.
   let src = $state<string | undefined>();
-  /** Where to start (seconds), chosen on the waveform before the sound was loaded. */
-  let startAt: number | null = null;
+  /** Where to start (share of the length, 0–1), chosen on the waveform before the sound was
+   * loaded: a message without its duration only learns it from the file. */
+  let startAt = $state<number | null>(null);
+  /** A finger or the mouse is dragging along the waveform. */
+  let scrubbing = false;
 
   // The duration sent with the message first: recorded files can carry a wrong one (WebKitGTK).
   const total = $derived(durationMs ? durationMs / 1000 : duration);
-  const progress = $derived(total ? Math.min(1, current / total) : 0);
+  const progress = $derived(startAt ?? (total ? Math.min(1, current / total) : 0));
 
   /** The sender's waveform squeezed to BARS bars (0–1); a gentle placeholder if there's none. */
   const bars = $derived.by(() => {
@@ -103,21 +107,52 @@
     audio.playbackRate = speed;
   }
 
-  /** Tap or drag on the waveform to jump (before the first play too: it then starts there). */
-  function seek(event: PointerEvent) {
-    event.stopPropagation();
-    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+  /** The sound's length in seconds once loaded, even when the file doesn't state it (a
+   * streamed WebM/Ogg says Infinity): then as far as it can be sought. 0 = unknown yet. */
+  function length() {
+    if (total && Number.isFinite(total)) return total;
+    const s = audio?.seekable;
+    return s && s.length ? s.end(s.length - 1) : 0;
+  }
+
+  function seekAt(event: PointerEvent) {
+    const rect = wave.getBoundingClientRect();
     const ratio = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
-    if (!total || !Number.isFinite(total)) return;
-    current = ratio * total;
-    if (src && audio.readyState > 0) audio.currentTime = current;
-    else startAt = current;
+    const len = length();
+    if (src && audio.readyState > 0 && len) {
+      startAt = null;
+      current = ratio * len;
+      audio.currentTime = current;
+    } else startAt = ratio;
+  }
+
+  // Tap or drag along the waveform to jump (before the first play too: it then starts there).
+  // The waveform keeps the whole gesture, so the message's swipe to reply, its time peek and
+  // its long-press menu don't take it.
+  function scrubStart(event: PointerEvent) {
+    event.stopPropagation();
+    if (event.button > 0) return;
+    scrubbing = true;
+    wave.setPointerCapture(event.pointerId);
+    seekAt(event);
+  }
+  function scrubMove(event: PointerEvent) {
+    event.stopPropagation();
+    if (scrubbing) seekAt(event);
+  }
+  function scrubEnd(event: PointerEvent) {
+    event.stopPropagation();
+    scrubbing = false;
   }
 
   function loadedMetadata() {
     if (Number.isFinite(audio.duration)) duration = audio.duration;
     if (startAt !== null) {
-      audio.currentTime = startAt;
+      const len = length();
+      if (len) {
+        current = startAt * len;
+        audio.currentTime = current;
+      }
       startAt = null;
     }
   }
@@ -141,8 +176,17 @@
     {:else if paused}<Play size={16} fill="currentColor" />
     {:else}<Pause size={16} fill="currentColor" />{/if}
   </button>
-  <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div class="wave" onpointerdown={seek} style:--progress={progress}>
+  <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
+  <div
+    class="wave"
+    bind:this={wave}
+    onpointerdown={scrubStart}
+    onpointermove={scrubMove}
+    onpointerup={scrubEnd}
+    onpointercancel={scrubEnd}
+    onclick={(e) => e.stopPropagation()}
+    style:--progress={progress}
+  >
     {#each bars as b, i (i)}
       <span class:done={i / BARS < progress} style:height="{Math.round(b * 100)}%"></span>
     {/each}
@@ -158,6 +202,7 @@
     onended={() => ((paused = true), (current = 0))}
     ontimeupdate={() => (current = audio.currentTime)}
     onloadedmetadata={loadedMetadata}
+    ondurationchange={() => Number.isFinite(audio.duration) && (duration = audio.duration)}
     onerror={() => src && fail()}
   ></audio>
 </div>

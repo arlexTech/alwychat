@@ -57,6 +57,7 @@
   import { personMenu } from "$lib/menus";
   import Eye from "@lucide/svelte/icons/eye";
   import EmojiPicker from "./EmojiPicker.svelte";
+  import { reactionChoices } from "$lib/stores/reactions.svelte";
   import { geoUri, liveLocation, untilTime } from "$lib/stores/liveLocation.svelte";
   import { tick, untrack } from "svelte";
   import { fade, fly } from "svelte/transition";
@@ -232,11 +233,11 @@
   $effect(() => {
     const user = room.dm_user;
     if (!user) return;
-    void presence.refresh([user]);
-    void profiles.refresh([user]);
+    const ask = () => (presence.refresh([user], 90_000), profiles.refresh([user], 5 * 60_000));
+    void ask();
     // Not while the app is hidden; asked again when it's back on screen.
-    const again = () => !document.hidden && (presence.refresh([user]), profiles.refresh([user]));
-    const timer = setInterval(again, 30_000);
+    const again = () => !document.hidden && ask();
+    const timer = setInterval(again, 2 * 60_000);
     document.addEventListener("visibilitychange", again);
     return () => (clearInterval(timer), document.removeEventListener("visibilitychange", again));
   });
@@ -254,6 +255,7 @@
   const title = $derived(room.has_name ? room.name : (room.dm_user && chat.style?.nicknames[room.dm_user]) || room.name);
   // The chat's own quick reaction (shared by its members), 🔥 until someone picks one.
   const QUICK_REACTION = $derived(chat.style?.quick_reaction ?? DEFAULT_QUICK_REACTION);
+  const REACTION_CHOICES = $derived(reactionChoices.for(room.id));
 
   /** Our typing notice is refreshed this often while typing, and dropped after this much idle. */
   const TYPING_REFRESH_MS = 4_000;
@@ -508,6 +510,18 @@
     // A read marker right at the bottom says nothing, nor does a day with nothing under it.
     if (out.at(-1)?.kind === "unread") out.pop();
     if (out.at(-1)?.kind === "day") out.pop();
+    // Two rows with one key make Svelte throw and the whole chat stays blank: keep the first.
+    const keys = new Set<string>();
+    for (let i = 0; i < out.length; i++) {
+      if (!keys.has(out[i].key)) {
+        keys.add(out[i].key);
+        continue;
+      }
+      const twin = out.find((r) => r.key === out[i].key)!;
+      const what = (r: Row) => (r.kind === "message" ? `message ${r.msg.item_id} ${r.msg.timestamp}` : r.kind);
+      console.warn(`chat: duplicate row ${out[i].key}: ${what(twin)} / ${what(out[i])}`);
+      out.splice(i--, 1);
+    }
     // Rows that didn't change keep their object, so only what changed is drawn again (a new
     // message used to update every bubble of the chat).
     const kept = new Map<string, Row>();
@@ -698,20 +712,39 @@
   function readSoon(delay = 600) {
     clearTimeout(readTimer);
     readTimer = setTimeout(readNow, delay);
+    if (!thread) chat.readPending = canRead();
   }
-  function readNow() {
-    // A thread with no replies yet has nothing to read (the root belongs to the chat).
-    const last = tl.entries.findLast((e) => e.type === "message");
-    if (thread && (!last || (last.type === "message" && last.item_id === thread))) return;
+  /** At the newest messages and looking at them. */
+  function canRead() {
     // Android's WebView doesn't always report focus (back from a notification…): there,
     // being on screen is what counts.
     const looking = isAndroid ? document.visibilityState === "visible" : document.hasFocus();
-    if (looking && scroller && Math.abs(scroller.scrollTop) < 40) {
-      markRead(target).catch(() => {});
+    return looking && !!scroller && Math.abs(scroller.scrollTop) < 40;
+  }
+  function readNow() {
+    if (!thread) chat.readPending = false;
+    // A thread with no replies yet has nothing to read (the root belongs to the chat).
+    const last = tl.entries.findLast((e) => e.type === "message");
+    if (thread && (!last || (last.type === "message" && last.item_id === thread))) return;
+    if (canRead()) {
+      const asked = target;
+      markRead(asked).catch(() => {
+        // The core may not hold this chat yet (its first messages arrive before it does) or a
+        // request failed: try again while it's still the chat on screen.
+        if (asked === target && readTries++ < 5) readSoon(800);
+      });
     }
   }
+  let readTries = 0;
   $effect(() => {
-    tl.entries.length;
+    void target;
+    readTries = 0;
+  });
+  $effect(() => {
+    // The list itself, not its length: the live messages replacing the snapshot shown at
+    // opening often keep the same count, and then nothing asked again.
+    tl.entries;
+    tl.opened;
     // Still counted unread in the list (e.g. its receipt went to an older message).
     room.unread_messages;
     room.marked_unread;
@@ -1765,6 +1798,7 @@
   <MessageActions
     msg={actionFor.msg}
     quickReaction={QUICK_REACTION}
+    choices={REACTION_CHOICES}
     actions={actionsFor(actionFor.msg, actionFor.album, actionFor.link)}
     onClose={() => (actionFor = null)}
   />
@@ -1869,6 +1903,7 @@
             showSender={!room.is_dm}
             {wide}
             quickReaction={QUICK_REACTION}
+            reactionChoices={REACTION_CHOICES}
             onReact={(key) => react(row.msg, key)}
             onReply={() => startReply(row.msg)}
             onJumpTo={(id) => void (thread ? jumpTo(id) : showMessage(id))}

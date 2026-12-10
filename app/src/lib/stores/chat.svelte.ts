@@ -1,5 +1,6 @@
 import {
   closeChat,
+  markRead,
   hasBackend,
   isAndroid,
   loadNewer,
@@ -42,6 +43,16 @@ function loadSnapshots(): Map<string, TimelineEntry[]> {
   }
 }
 
+/** A sent message whose server copy is already in the list too: the SDK normally swaps one for
+ *  the other, but sometimes keeps both (the message showed twice, and the two copies sharing
+ *  one event ID broke the chat's drawing). The server's copy stays. */
+export function withoutEchoes(list: TimelineEntry[]): TimelineEntry[] {
+  if (!list.some((e) => e.type === "message" && e.local && e.item_id.startsWith("$"))) return list;
+  const remote = new Set<string>();
+  for (const e of list) if (e.type === "message" && !e.local) remote.add(e.item_id);
+  return list.filter((e) => !(e.type === "message" && e.local && remote.has(e.item_id)));
+}
+
 /** What tells a snapshot entry and the same one in the live timeline are one row. */
 const rowId = (e: TimelineEntry) => (e.type === "message" ? e.item_id : e.key.replace(/^snap:/, ""));
 
@@ -68,6 +79,9 @@ class Chat {
   #snapshots: Map<string, TimelineEntry[]> | null = null;
   /** The live timeline answered (until then a snapshot may be on screen). */
   #live = false;
+  /** Bumped once the core holds this chat as its open one: commands on it (read receipts…)
+   *  can fail before that, as its first messages may reach the page earlier. */
+  opened = $state(0);
   #saveTimer: ReturnType<typeof setTimeout> | undefined;
 
   /** Keep what this chat shows now for its next opening. */
@@ -172,7 +186,9 @@ class Chat {
     if (this.roomId === roomId && this.#live) return Infinity;
     this.#warmed.set(roomId, Date.now());
     try {
-      const entries = (await peekChat(roomId)).filter((e) => !(e.type === "message" && !e.item_id.startsWith("$")));
+      const entries = withoutEchoes(await peekChat(roomId)).filter(
+        (e) => !(e.type === "message" && !e.item_id.startsWith("$")),
+      );
       if (!entries.length) return 0;
       const snaps = (this.#snapshots ??= loadSnapshots());
       // The open chat is newer than any peek once its live timeline answered.
@@ -327,7 +343,8 @@ class Chat {
           this.#live = true;
           firstBatch();
           applyDiffs(live, diffs);
-          this.entries = snapped.size ? live.map(shared) : live;
+          const shown = withoutEchoes(live);
+          this.entries = snapped.size ? shown.map(shared) : shown;
           this.loaded = true;
         },
         (names) => {
@@ -345,6 +362,7 @@ class Chat {
         },
         focus,
       );
+      if (current()) this.opened++;
       if (!focus) await Promise.race([arrived, new Promise((r) => setTimeout(r, 8000))]);
       while (current() && !focus && !this.atStart && ((live as TimelineEntry[] | null)?.length ?? 0) < MIN_ENTRIES) {
         if (!(await this.older())) break;
@@ -422,9 +440,15 @@ class Chat {
     await this.#load(this.roomId, null, true);
   }
 
+  /** The chat view saw new messages and is about to mark them read (a short delay). */
+  readPending = false;
+
   close() {
     this.#taken = false;
     if (!this.roomId) return;
+    // Left before that delay: they were on screen, so they're read; the receipt goes first.
+    const read = this.readPending ? markRead(this.roomId).catch(() => {}) : Promise.resolve();
+    this.readPending = false;
     this.#keepSnapshot();
     this.#generation++;
     this.focused = null;
@@ -432,7 +456,7 @@ class Chat {
     this.entries = [];
     this.typing = [];
     this.style = null;
-    closeChat().catch(() => {});
+    void read.then(() => closeChat().catch(() => {}));
   }
 }
 

@@ -405,7 +405,7 @@ impl crate::Core {
 
 #[cfg(test)]
 mod tests {
-    /// Sam's membership as Element Call wrote it in "voix" (2026-11-03), then her leaving.
+    /// A FluffyChat user's membership as Element Call wrote it (2026-11-03), then their leaving.
     #[test]
     fn call_members() {
         let joined: matrix_sdk::ruma::serde::Raw<_> = serde_json::from_value(serde_json::json!({

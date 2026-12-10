@@ -4,7 +4,16 @@
 
 A chat app for [Matrix](https://matrix.org). Messages are end-to-end encrypted, and you can talk with people on Element, Element X, FluffyChat or any other Matrix app.
 
-> AlwyChat is in beta. The first stable release isn't out yet, so take a **Beta** file for now.
+<p align="center">
+  <img src="docs/play/screenshots/1-chats.png" width="190" alt="Chat list" />
+  <img src="docs/play/screenshots/2-group.png" width="190" alt="A group chat with a poll and the Ocean theme" />
+  <img src="docs/play/screenshots/4-kevin.png" width="190" alt="A 1:1 chat with the Night theme" />
+  <img src="docs/play/screenshots/5-themes.png" width="190" alt="Chat themes" />
+</p>
+
+> AlwyChat is in beta: there's no stable release yet, so take a **Beta** file.
+>
+> **Your server must use the browser sign-in** (Matrix Authentication Service), like matrix.org. Servers that only take a password typed into the app aren't supported yet. See [Which server can I use?](#which-server-can-i-use)
 
 ## Which file do I download?
 
@@ -12,10 +21,10 @@ Find your device in the table and click the file next to it.
 
 | Your device | Stable | Stable, updates itself | Beta | Beta, updates itself |
 |---|---|---|---|---|
-| 📱 **Android** phone or tablet (Android 7 or newer) | [.apk](https://github.com/arlexTech/alwychat/releases/latest/download/AlwyChat-android.apk) | [.apk](https://github.com/arlexTech/alwychat/releases/latest/download/AlwyChat-android-autoupdate.apk) | [.apk](https://github.com/arlexTech/alwychat/releases/download/beta/AlwyChat-android.apk) | [.apk](https://github.com/arlexTech/alwychat/releases/download/beta/AlwyChat-android-autoupdate.apk) |
-| 🐧 **Linux**, any distribution | [.AppImage](https://github.com/arlexTech/alwychat/releases/latest/download/AlwyChat-linux-x86_64.AppImage) | [.AppImage](https://github.com/arlexTech/alwychat/releases/latest/download/AlwyChat-linux-x86_64-autoupdate.AppImage) | [.AppImage](https://github.com/arlexTech/alwychat/releases/download/beta/AlwyChat-linux-x86_64.AppImage) | [.AppImage](https://github.com/arlexTech/alwychat/releases/download/beta/AlwyChat-linux-x86_64-autoupdate.AppImage) |
-| 🐧 **Linux**, Debian / Ubuntu / Mint | [.deb](https://github.com/arlexTech/alwychat/releases/latest/download/AlwyChat-linux-amd64.deb) | [.deb](https://github.com/arlexTech/alwychat/releases/latest/download/AlwyChat-linux-amd64-autoupdate.deb) | [.deb](https://github.com/arlexTech/alwychat/releases/download/beta/AlwyChat-linux-amd64.deb) | [.deb](https://github.com/arlexTech/alwychat/releases/download/beta/AlwyChat-linux-amd64-autoupdate.deb) |
-| 🐧 **Linux**, Fedora / openSUSE | [.rpm](https://github.com/arlexTech/alwychat/releases/latest/download/AlwyChat-linux-x86_64.rpm) | [.rpm](https://github.com/arlexTech/alwychat/releases/latest/download/AlwyChat-linux-x86_64-autoupdate.rpm) | [.rpm](https://github.com/arlexTech/alwychat/releases/download/beta/AlwyChat-linux-x86_64.rpm) | [.rpm](https://github.com/arlexTech/alwychat/releases/download/beta/AlwyChat-linux-x86_64-autoupdate.rpm) |
+| 📱 **Android** phone or tablet (Android 7 or newer) | Not yet | Not yet | [.apk](https://github.com/arlexTech/alwychat/releases/download/beta/AlwyChat-android.apk) | [.apk](https://github.com/arlexTech/alwychat/releases/download/beta/AlwyChat-android-autoupdate.apk) |
+| 🐧 **Linux**, any distribution | Not yet | Not yet | [.AppImage](https://github.com/arlexTech/alwychat/releases/download/beta/AlwyChat-linux-x86_64.AppImage) | [.AppImage](https://github.com/arlexTech/alwychat/releases/download/beta/AlwyChat-linux-x86_64-autoupdate.AppImage) |
+| 🐧 **Linux**, Debian / Ubuntu / Mint | Not yet | Not yet | [.deb](https://github.com/arlexTech/alwychat/releases/download/beta/AlwyChat-linux-amd64.deb) | [.deb](https://github.com/arlexTech/alwychat/releases/download/beta/AlwyChat-linux-amd64-autoupdate.deb) |
+| 🐧 **Linux**, Fedora / openSUSE | Not yet | Not yet | [.rpm](https://github.com/arlexTech/alwychat/releases/download/beta/AlwyChat-linux-x86_64.rpm) | [.rpm](https://github.com/arlexTech/alwychat/releases/download/beta/AlwyChat-linux-x86_64-autoupdate.rpm) |
 | 🪟 **Windows** 10 / 11 | Not yet | Not yet | [.exe](https://github.com/arlexTech/alwychat/releases/download/beta/AlwyChat-windows-x64-setup.exe) | [.exe](https://github.com/arlexTech/alwychat/releases/download/beta/AlwyChat-windows-x64-autoupdate-setup.exe) |
 | 🍏 **macOS** | Not yet | Not yet | Not yet | Not yet |
 | 🍎 **iPhone / iPad** | Not yet | Not yet | [.ipa](https://github.com/arlexTech/alwychat/releases/download/ios/AlwyChat-ios-unsigned.ipa) ¹ | Not yet |
@@ -24,12 +33,12 @@ Find your device in the table and click the file next to it.
 
 **Which column?**
 
-- **Stable:** tested releases. **Beta:** every change as soon as it's made, so it may have bugs.
+- **Stable:** tested releases (none yet). **Beta:** every change as soon as it's made, so it may have bugs.
 - **Updates itself:** AlwyChat checks a few times a day and offers each new version of its column (a banner in the chat list, one tap). Without it, you download new versions yourself, like from an app store.
 
 Not sure which Linux file to pick? Take the **AppImage**, it works on every distribution.
 
-¹ **iPhone:** not on the App Store yet. Install the .ipa with [Plume Impactor](https://github.com/claration/impactor) or [SideStore](https://sidestore.io) and a free Apple ID (with a free Apple ID it must be refreshed every 7 days). Notifications only arrive while the app is open for now.
+¹ **iPhone:** not on the App Store yet. Install the .ipa with [Plume Impactor](https://github.com/claration/impactor) or [SideStore](https://sidestore.io) and a free Apple ID (with a free Apple ID it must be refreshed every 7 days). Notifications only arrive while the app is open for now, and this file is older than the other platforms' builds.
 
 Older versions are on the [releases page](https://github.com/arlexTech/alwychat/releases).
 
@@ -82,7 +91,7 @@ sudo dnf install ./AlwyChat-linux-x86_64.rpm   # Fedora
 - Optional app lock with a PIN or fingerprint
 - Light, dark and black themes
 
-See [docs/features.md](docs/features.md) for the full list, including what's planned.
+Also: pinned messages, disappearing and view-once messages, custom emoji and sticker packs (compatible with FluffyChat and Cinny), a soundboard and reactions in calls, and chat bubbles and conversation notifications with Reply on Android.
 
 ---
 
@@ -183,11 +192,15 @@ The web build also needs the `wasm32-unknown-unknown` Rust target (`rustup targe
 
 For Android push notifications, put your Firebase project's `google-services.json` in `app/src-tauri/gen/android/app/`. Without it, the app only notifies you while it's open.
 
-Calls on Linux need WebKitGTK built with WebRTC. Some distributions (Arch, CachyOS) ship it without, and calls won't work there. Everything else does.
+Calls on Linux don't use the web view (WebKitGTK has no WebRTC on many distributions): they run natively through LiveKit's Rust SDK (`crates/alwy-call`), which downloads a prebuilt libwebrtc while building.
 
 The code: [architecture notes](docs/architecture.md), the Rust core in [`crates/alwy-core`](crates/alwy-core), the app in [`app/`](app) (Tauri 2 and Svelte 5).
 
 ---
+
+## How it's made
+
+AlwyChat is written by one person with a lot of help from an AI coding assistant (Claude); the commits that had it say so. It's used every day on Android, Linux, Windows and iPhone against a real homeserver, but it's young: if you find something odd, please [open an issue](https://github.com/arlexTech/alwychat/issues).
 
 ## License
 

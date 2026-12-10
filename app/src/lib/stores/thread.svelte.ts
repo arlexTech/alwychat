@@ -1,5 +1,6 @@
 import { closeThread, loadOlder, openThread, type TimelineEntry } from "$lib/backend";
 import { applyDiffs } from "./list";
+import { withoutEchoes } from "./chat.svelte";
 
 /**
  * A thread open beside its chat. Mirrors the parts of the chat store the chat view reads, so
@@ -18,17 +19,23 @@ export class ThreadTimeline {
   readonly focused = null;
   revealed = $state<string | null>(null);
   #open = true;
+  /** Everything the core sent (diffs apply to it); `entries` leaves duplicate echoes out. */
+  #all: TimelineEntry[] = [];
+  /** Bumped once the core holds the thread (see Chat.opened). */
+  opened = $state(0);
 
   constructor(roomId: string, root: string) {
     this.root = root;
     openThread(roomId, root, (diffs) => {
       if (!this.#open) return;
-      const next = this.entries.slice();
-      applyDiffs(next, diffs);
-      this.entries = next;
+      applyDiffs(this.#all, diffs);
+      this.entries = withoutEchoes(this.#all.slice());
       this.loaded = true;
     })
-      .then(() => this.older())
+      .then(() => {
+        this.opened++;
+        return this.older();
+      })
       .catch((e) => (this.error = String(e)));
   }
 

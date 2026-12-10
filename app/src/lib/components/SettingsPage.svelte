@@ -69,6 +69,8 @@
   import { me } from "$lib/stores/me.svelte";
   import AvatarEdit from "./AvatarEdit.svelte";
   import EmotesPage from "./EmotesPage.svelte";
+  import ReactionListPage from "./ReactionListPage.svelte";
+  import { reactionChoices } from "$lib/stores/reactions.svelte";
   import BlockedPage from "./BlockedPage.svelte";
   import DevicesPage from "./DevicesPage.svelte";
   import SecurityPage from "./SecurityPage.svelte";
@@ -103,7 +105,7 @@
   }
 
   // ── Account pages ──
-  let sub = $state<"devices" | "security" | "blocked" | "emotes" | null>(null);
+  let sub = $state<"devices" | "security" | "blocked" | "emotes" | "reactions" | null>(null);
   /** The settings page open on top of the main list. */
   let section = $state<Section | null>(untrack(() => start));
   // Wide screens show the list and a section side by side (Discord): one is always open.
@@ -271,7 +273,7 @@
   let statusBusy = $state(false);
   let shareZone = $state(false);
   $effect(() => {
-    void profiles.refresh([userId], true).then(() => {
+    void profiles.refresh([userId], 0).then(() => {
       const mine = profiles.get(userId);
       statusEmoji = mine?.status?.emoji ?? "";
       statusText = mine?.status?.text ?? "";
@@ -290,7 +292,7 @@
       }
       const empty = !statusEmoji && !statusText.trim();
       await setStatus(empty ? null : { emoji: statusEmoji, text: statusText.trim() });
-      await profiles.refresh([userId], true);
+      await profiles.refresh([userId], 0);
       statusSaved = profiles.statusLabel(userId);
     } catch (e) {
       error = String(e);
@@ -905,6 +907,9 @@
     <button class="m-row" onclick={() => (sub = "emotes")}>
       <span class="m-text"><strong>{tr("My emoji & stickers")}</strong><small>{tr("Add your own, use them anywhere")}</small></span><ChevronRight size={18} />
     </button>
+    <button class="m-row" onclick={() => (sub = "reactions")}>
+      <span class="m-text"><strong>{tr("Reactions")}</strong><small>{reactionChoices.general.join(" ")}</small></span><ChevronRight size={18} />
+    </button>
     <h3 class="section">{tr("Media")}</h3>
     {#each media as t (t.key)}{@render row(t)}{/each}
     {#if touchKeyboard}
@@ -1006,6 +1011,8 @@
   <BlockedPage onClose={() => (sub = null)} />
 {:else if sub === "emotes"}
   <EmotesPage onClose={() => (sub = null)} />
+{:else if sub === "reactions"}
+  <ReactionListPage onClose={() => (sub = null)} />
 {/if}
 {#if folderEdit}
   <FolderPage folder={folderEdit === "new" ? null : folderEdit} onClose={() => (folderEdit = null)} />

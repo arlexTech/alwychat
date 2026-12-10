@@ -39,6 +39,12 @@ const READ_WAIT: Duration = Duration::from_secs(6);
 const MAX_CACHED: usize = 2000;
 /// How often a waiting outbox is retried while nothing says we're back online.
 const RETRY_EVERY: Duration = Duration::from_secs(20);
+/// A server answer to a read (the value, or "doesn't exist") is trusted this long. The sync and
+/// our own writes keep it current meanwhile, so this is only a safety net for changes the sync
+/// skipped (a gap in a chat's timeline).
+const FRESH_FOR: Duration = Duration::from_secs(15 * 60);
+/// Without a time from the server, how long to hold back after "too many requests".
+const RATE_LIMIT_PAUSE: Duration = Duration::from_secs(60);
 
 /// A write waiting for the connection.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -127,6 +133,59 @@ struct Store {
 }
 
 static STORE: Mutex<Option<Store>> = Mutex::new(None);
+
+type Instant = matrix_sdk::ruma::time::Instant;
+
+/// The server's latest answer per read target (None = it doesn't exist) and when it came.
+/// AlwyChat's own settings (`com.alwy.chat.*`) mostly don't exist yet: without this, every chat
+/// opened and every minute's mute check asked again and got a 404 each time.
+type Answers = HashMap<String, (Option<Value>, Instant)>;
+static FRESH: Mutex<Option<Answers>> = Mutex::new(None);
+
+/// Until when we leave the server alone after it answered "too many requests" (429).
+static SLOW_DOWN: Mutex<Option<Instant>> = Mutex::new(None);
+
+fn fresh(target: &str) -> Option<Option<Value>> {
+    let fresh = FRESH.lock().unwrap();
+    let (value, at) = fresh.as_ref()?.get(target)?;
+    (at.elapsed() < FRESH_FOR).then(|| value.clone())
+}
+
+/// What the server holds for `target` now (from a read, the sync, or our own write).
+fn note(target: String, value: Option<Value>) {
+    let mut fresh = FRESH.lock().unwrap();
+    let fresh = fresh.get_or_insert_with(HashMap::new);
+    if fresh.len() > MAX_CACHED {
+        fresh.retain(|_, (_, at)| at.elapsed() < FRESH_FOR);
+    }
+    fresh.insert(target, (value, Instant::now()));
+}
+
+/// Remember "too many requests" (from `e`) so optional requests pause; true if it was one.
+pub(crate) fn note_rate_limit(e: &matrix_sdk::HttpError) -> bool {
+    use matrix_sdk::ruma::api::error::{ErrorKind, LimitExceededErrorData, RetryAfter};
+    let Some(ErrorKind::LimitExceeded(LimitExceededErrorData { retry_after, .. })) =
+        e.client_api_error_kind()
+    else {
+        return false;
+    };
+    let wait = match retry_after {
+        Some(RetryAfter::Delay(d)) => *d,
+        _ => RATE_LIMIT_PAUSE,
+    }
+    .clamp(Duration::from_secs(5), Duration::from_secs(15 * 60));
+    warn!("the server asks us to slow down for {}s", wait.as_secs());
+    *SLOW_DOWN.lock().unwrap() = Some(Instant::now() + wait);
+    true
+}
+
+/// The server asked us to slow down and the pause isn't over: skip optional requests.
+pub(crate) fn slowed_down() -> bool {
+    SLOW_DOWN
+        .lock()
+        .unwrap()
+        .is_some_and(|until| Instant::now() < until)
+}
 static WAKE: std::sync::LazyLock<Arc<tokio::sync::Notify>> =
     std::sync::LazyLock::new(|| Arc::new(tokio::sync::Notify::new()));
 
@@ -144,6 +203,9 @@ pub(crate) fn install(client: &Client, dir: PathBuf) -> crate::rt::AbortHandle {
         .and_then(|b| serde_json::from_slice(&b).ok())
         .unwrap_or_default();
     let order = cache.values.iter().map(|(k, _)| k.clone()).collect();
+    *FRESH.lock().unwrap() = None;
+    *SLOW_DOWN.lock().unwrap() = None;
+    follow_sync(client);
     *STORE.lock().unwrap() = Some(Store {
         cache_path,
         outbox_path,
@@ -162,6 +224,28 @@ pub(crate) fn install(client: &Client, dir: PathBuf) -> crate::rt::AbortHandle {
         }
     })
     .abort_handle()
+}
+
+/// Keep [`FRESH`] current from the sync: state events of any chat and global account data.
+fn follow_sync(client: &Client) {
+    use matrix_sdk::ruma::events::{AnyGlobalAccountDataEvent, AnySyncStateEvent};
+    client.add_event_handler(|event: Raw<AnySyncStateEvent>, room: Room| async move {
+        let (Ok(Some(kind)), Ok(Some(key))) = (
+            event.get_field::<String>("type"),
+            event.get_field::<String>("state_key"),
+        ) else {
+            return;
+        };
+        let content = event.get_field::<Value>("content").ok().flatten();
+        note(state_key(room.room_id().as_str(), &kind, &key), content);
+    });
+    client.add_event_handler(|event: Raw<AnyGlobalAccountDataEvent>| async move {
+        let Ok(Some(kind)) = event.get_field::<String>("type") else {
+            return;
+        };
+        let content = event.get_field::<Value>("content").ok().flatten();
+        note(format!("global|{kind}"), content);
+    });
 }
 
 /// The connection is back (or the app came to the front): send what's waiting now.
@@ -339,6 +423,14 @@ pub(crate) async fn read_state(room: &Room, event_type: &str, key: &str) -> Resu
     if let Some(value) = waiting_value(&target) {
         return Ok(Some(value));
     }
+    if let Some(value) = fresh(&target) {
+        return Ok(value);
+    }
+    if slowed_down()
+        && let Some(value) = cached(&target)
+    {
+        return Ok(Some(value));
+    }
     let request = get_state_event_for_key::v3::Request::new(
         room.room_id().to_owned(),
         StateEventType::from(event_type),
@@ -348,13 +440,16 @@ pub(crate) async fn read_state(room: &Room, event_type: &str, key: &str) -> Resu
     let failure = match within(READ_WAIT, async { client.send(request).await }).await {
         Some(Ok(response)) => {
             let value: Option<Value> = serde_json::from_str(response.event_or_content.get()).ok();
+            note(target.clone(), value.clone());
             remember(target, value.clone());
             return Ok(value);
         }
         Some(Err(e)) if is_not_found(&e) => {
+            note(target.clone(), None);
             remember(target, None);
             return Ok(None);
         }
+        Some(Err(e)) if note_rate_limit(&e) => Error::from(e),
         Some(Err(e)) if !http_is_network(&e) => return Err(e.into()),
         Some(Err(e)) => Error::from(e),
         None => Error::Offline,
@@ -395,15 +490,32 @@ pub(crate) async fn read_global(client: &Client, event_type: &str) -> Result<Opt
     if let Some(value) = waiting_value(&target) {
         return Ok(Some(value));
     }
+    if let Some(value) = fresh(&target) {
+        return Ok(value);
+    }
     let account = client.account();
     let kind = GlobalAccountDataEventType::from(event_type);
-    match within(READ_WAIT, account.fetch_account_data(kind.clone())).await {
+    match within(READ_WAIT, async {
+        if slowed_down() {
+            return Err(None);
+        }
+        account.fetch_account_data(kind.clone()).await.map_err(Some)
+    })
+    .await
+    {
         Some(Ok(raw)) => {
-            return Ok(raw.and_then(|r| serde_json::from_str(r.json().get()).ok()));
+            let value: Option<Value> = raw.and_then(|r| serde_json::from_str(r.json().get()).ok());
+            note(target, value.clone());
+            return Ok(value);
         }
         // Offline, slow, or refused: the local copy is the best we have.
-        Some(Err(e)) => warn!("{event_type} from the server: {e}"),
-        None => {}
+        Some(Err(Some(e))) => {
+            if let matrix_sdk::Error::Http(h) = &e {
+                note_rate_limit(h);
+            }
+            warn!("{event_type} from the server: {e}")
+        }
+        Some(Err(None)) | None => {}
     }
     Ok(account
         .account_data_raw(kind)
@@ -528,6 +640,18 @@ fn enqueue(pending: Pending) {
 }
 
 async fn send(client: &Client, pending: &Pending) -> Result<()> {
+    send_to_server(client, pending).await?;
+    // What the server holds now (the sync's echo comes later).
+    if let Pending::State { content, .. }
+    | Pending::RoomData { content, .. }
+    | Pending::GlobalData { content, .. } = pending
+    {
+        note(pending.target(), Some(content.clone()));
+    }
+    Ok(())
+}
+
+async fn send_to_server(client: &Client, pending: &Pending) -> Result<()> {
     let room = |id: &str| -> Result<Room> {
         let id = OwnedRoomId::try_from(id).map_err(|_| Error::UnknownRoom)?;
         client.get_room(&id).ok_or(Error::UnknownRoom)
@@ -709,5 +833,22 @@ mod tests {
             Some(serde_json::json!({ "theme": "sunset" }))
         );
         *STORE.lock().unwrap() = None;
+    }
+}
+
+#[cfg(test)]
+mod fresh_tests {
+    use serde_json::json;
+
+    #[test]
+    fn answers_are_remembered_including_not_found() {
+        super::note("state|!r:x|com.alwy.chat.test|".into(), None);
+        assert_eq!(super::fresh("state|!r:x|com.alwy.chat.test|"), Some(None));
+        super::note("global|com.alwy.chat.test".into(), Some(json!({"a": 1})));
+        assert_eq!(
+            super::fresh("global|com.alwy.chat.test"),
+            Some(Some(json!({"a": 1})))
+        );
+        assert_eq!(super::fresh("global|never.asked"), None);
     }
 }

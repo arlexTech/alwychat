@@ -18,7 +18,7 @@
       <button type="button" class:active={i === index} onmousedown={(e) => (e.preventDefault(), onPick(s))}>
         {#if s.user_id === "@room"}
           <span class="room">📣</span>
-          <span class="name">{tr("@room")}</span>
+          <span class="name">@{s.name}</span>
           <span class="id">{tr("Notify everyone in this chat")}</span>
         {:else}
           <Avatar name={s.name} mxc={s.avatar} size={28} />

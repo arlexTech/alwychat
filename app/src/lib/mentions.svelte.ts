@@ -1,6 +1,8 @@
 import { roomMembers, type Member, type MentionInput } from "$lib/backend";
 
-export type Suggestion = Member | { user_id: "@room"; name: "room"; avatar: null };
+/** Words that alert the whole chat (the core sends them as `m.mentions.room`). */
+export const ROOM_WORDS = ["room", "everyone", "here"] as const;
+export type Suggestion = Member | { user_id: "@room"; name: (typeof ROOM_WORDS)[number]; avatar: null };
 
 const MAX_SUGGESTIONS = 6;
 const normalize = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase();
@@ -43,7 +45,7 @@ export class MentionAutocomplete {
     const taken = new Set(out.map((m) => m.user_id));
     for (const match of body.matchAll(/(?:^|\s)(@[^\s@]+(?::[^\s]+)?)/gu)) {
       const text = match[1].replace(/[.,!?;)]+$/u, "");
-      if (text === "@room" || out.some((m) => m.text === text)) continue;
+      if (ROOM_WORDS.some((w) => text.toLowerCase() === `@${w}`) || out.some((m) => m.text === text)) continue;
       const word = normalize(text.slice(1));
       const who = this.#members.filter(
         (m) =>
@@ -79,7 +81,9 @@ export class MentionAutocomplete {
       return name.startsWith(q) || name.includes(` ${q}`) || normalize(m.user_id).startsWith(`@${q}`);
     });
     const list: Suggestion[] = matches.slice(0, MAX_SUGGESTIONS);
-    if (this.#isGroup && "room".startsWith(q)) list.push({ user_id: "@room", name: "room", avatar: null });
+    // "@e" → @everyone, "@h" → @here, "@" or "@r" → @room: whichever word is being typed.
+    const word = ROOM_WORDS.find((w) => w.startsWith(q));
+    if (this.#isGroup && word) list.push({ user_id: "@room", name: word, avatar: null });
     return list;
   }
 

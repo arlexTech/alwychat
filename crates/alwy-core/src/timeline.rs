@@ -97,6 +97,8 @@ pub struct MessageEntry {
     pub reply_to: Option<ReplyPreview>,
     pub reactions: Vec<Reaction>,
     pub send_state: Option<SendState>,
+    /// Still our local copy (the server's copy of a sent message replaces it).
+    pub local: bool,
     /// While a photo/video/file is going up: how much of it the server has (0–1).
     pub upload_progress: Option<f32>,
     /// Not sent because these people, verified before, reset their encryption since: sending
@@ -843,13 +845,26 @@ impl crate::Core {
 
     /// Send a read receipt for the latest event of the open chat (no-op if already read).
     pub async fn mark_read(&self, room_id: &str) -> Result<()> {
-        let timeline = self.timeline(room_id)?;
         // With read receipts hidden, the server still learns (privately) what we've read,
         // so unread counts stay in sync across our devices.
         let receipt = if self.settings().send_read_receipts {
             ReceiptType::Read
         } else {
             ReceiptType::ReadPrivate
+        };
+        let timeline = match self.timeline(room_id) {
+            Ok(timeline) => timeline,
+            // Left (or not open yet) while the chat was on screen: what it showed is read,
+            // its newest event is in the room's event cache.
+            Err(Error::ChatNotOpen) if room_id.starts_with('!') => {
+                let room = self.room(room_id)?;
+                read_everything(&room, receipt).await?;
+                if room.is_marked_unread() {
+                    room.set_unread_flag(false).await?;
+                }
+                return Ok(());
+            }
+            Err(e) => return Err(e),
         };
         if let Err(e) = timeline.mark_as_read(receipt.clone()).await {
             if crate::offline::online() {
@@ -1227,6 +1242,7 @@ impl Mapper {
                     reply_to,
                     reactions,
                     send_state,
+                    local: event.is_local_echo(),
                     upload_progress,
                     identity_changed,
                     seen_by: event

@@ -9,17 +9,38 @@ interface Seen extends Presence {
   fetchedAt: number;
 }
 
+/** People whose server never told anything about them (never online, no last activity) are
+ * asked again this rarely. */
+const UNKNOWN_AGAIN_MS = 30 * 60 * 1000;
+
+/** Bridged accounts (WhatsApp, Telegram, Signal… puppets and their bots, mautrix style) never
+ * have presence or extended profiles: never asked. */
+const BRIDGED =
+  /^@(whatsapp|telegram|signal|discord|meta|instagram|facebook|messenger|slack|gmessages|imessage|twitter|linkedin|googlechat|gvoice|bluesky|bsky|irc|sms|wechat|line|kakaotalk)(bot|_.+)?:/i;
+export const isBridged = (userId: string) => BRIDGED.test(userId);
+
 /** "Online" / "Last seen 5 min ago" for the people on screen, and our own activity. */
 class PresenceStore {
   #seen = $state<Record<string, Seen>>({});
+  /** When each person was last asked about (answered or not). */
+  #asked = new Map<string, number>();
   /** Ticks every minute so "x min ago" labels move on their own. */
   #now = $state(Date.now());
   #started = false;
 
-  /** Ask the server about these people (results merge in when they arrive). */
-  async refresh(userIds: string[]) {
-    const ids = [...new Set(userIds)].filter(Boolean);
+  /** Ask the server about those of these people not asked within `maxAgeMs` (results merge in
+   * when they arrive). Callers run this again and again: the list's order changes with every
+   * message, so freshness is decided here, per person. */
+  async refresh(userIds: string[], maxAgeMs: number) {
+    const now = Date.now();
+    const ids = [...new Set(userIds)].filter((id) => {
+      if (!id || isBridged(id)) return false;
+      const seen = this.#seen[id];
+      const unknown = seen && !seen.online && seen.last_active_ago_ms == null;
+      return now - (this.#asked.get(id) ?? 0) > (unknown ? UNKNOWN_AGAIN_MS : maxAgeMs);
+    });
     if (!ids.length) return;
+    for (const id of ids) this.#asked.set(id, now);
     try {
       const fetchedAt = Date.now();
       for (const p of await getPresence(ids)) this.#seen[p.user_id] = { ...p, fetchedAt };

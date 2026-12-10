@@ -30,7 +30,9 @@ pub struct Member {
     pub is_me: bool,
 }
 
-const ROOM_MENTION: &str = "@room";
+/// Words that alert the whole chat: Matrix's `@room`, and Discord's `@everyone` / `@here`
+/// (no "online only" in Matrix: both mean everyone). The text is sent as typed.
+const ROOM_MENTIONS: [&str; 3] = ["@room", "@everyone", "@here"];
 
 /// Build a Markdown message where each picked mention becomes a matrix.to pill, with intentional
 /// mentions (`m.mentions`) so other clients notify the right people.
@@ -47,7 +49,7 @@ pub(crate) fn compose(
     picked.sort_by_key(|(m, _)| std::cmp::Reverse(m.text.len()));
     picked.dedup_by(|a, b| a.1 == b.1);
 
-    let room_mention = has_word(body, ROOM_MENTION);
+    let room_mention = ROOM_MENTIONS.iter().any(|w| has_word(body, w));
     if picked.is_empty() && !room_mention {
         return RoomMessageEventContentWithoutRelation::text_markdown(body);
     }
@@ -108,10 +110,14 @@ pub(crate) fn compose(
     content.add_mentions(mentions)
 }
 
+/// `word` (ASCII, any case) on its own: not inside a longer word or a user ID.
 fn has_word(text: &str, word: &str) -> bool {
-    text.match_indices(word).any(|(i, _)| {
-        let after = text[i + word.len()..].chars().next();
-        !after.is_some_and(|c| c.is_alphanumeric() || c == '_')
+    let lower = text.to_ascii_lowercase();
+    lower.match_indices(word).any(|(i, _)| {
+        let before = lower[..i].chars().next_back();
+        let after = lower[i + word.len()..].chars().next();
+        !before.is_some_and(|c| c.is_alphanumeric() || c == '_')
+            && !after.is_some_and(|c| c.is_alphanumeric() || c == '_' || c == ':')
     })
 }
 
@@ -212,5 +218,9 @@ mod tests {
         let c = compose("@room dinner is ready", &[]);
         assert!(c.mentions.unwrap().room);
         assert!(compose("@roomy", &[]).mentions.is_none());
+        assert!(compose("@everyone come", &[]).mentions.unwrap().room);
+        assert!(compose("hey @Here!", &[]).mentions.unwrap().room);
+        assert!(compose("mail me@here.com", &[]).mentions.is_none());
+        assert!(compose("@here:matrix.org", &[]).mentions.is_none());
     }
 }

@@ -8,17 +8,38 @@
   import PhoneCall from "@lucide/svelte/icons/phone-call";
   import { call, type Invite } from "$lib/stores/call.svelte";
   import Avatar from "./Avatar.svelte";
+  import { touchKeyboard } from "$lib/backend";
 
   let { onClose }: { onClose: () => void } = $props();
   $effect(() => onBack(onClose));
 
   let filter = $state("");
+  let field = $state<HTMLInputElement>();
+  // Computers: type right away. Touch: the keyboard would cover the list.
+  $effect(() => {
+    const el = field;
+    if (!el || touchKeyboard) return;
+    // After the frame: focused while the panel is still being put in place, it was lost.
+    const id = requestAnimationFrame(() => el.focus({ preventScroll: true }));
+    return () => cancelAnimationFrame(id);
+  });
+  /** Lower case without accents: "éloïse" finds "Eloise". */
+  const fold = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
   const inCall = $derived(new Set(call.tiles.map((t) => t.userId)));
+  const ringable = $derived(
+    call.people.filter((m) => !m.is_me && !inCall.has(m.user_id)).sort((a, b) => a.name.localeCompare(b.name)),
+  );
+  // Every word typed must appear in the name or the user ID ("ma du" finds "Marie Dupont"). The
+  // server part only counts once a ":" is typed: everyone here usually shares it.
+  const words = $derived(fold(filter).split(/\s+/).filter(Boolean));
   const people = $derived(
-    call.people
-      .filter((m) => !m.is_me && !inCall.has(m.user_id))
-      .filter((m) => !filter.trim() || `${m.name} ${m.user_id}`.toLowerCase().includes(filter.trim().toLowerCase()))
-      .sort((a, b) => a.name.localeCompare(b.name)),
+    words.length
+      ? ringable.filter((m) => {
+          const id = filter.includes(":") ? m.user_id : m.user_id.split(":")[0];
+          const text = fold(`${m.name} ${id}`);
+          return words.every((w) => text.includes(w));
+        })
+      : ringable,
   );
 
   function statusOf(invite: Invite | undefined) {
@@ -44,8 +65,22 @@
     <strong>{tr("Ring someone")}</strong>
     <button class="icon" onclick={onClose} aria-label={tr("Close")}><X size={20} /></button>
   </header>
-  {#if call.people.length > 8}
-    <input class="filter" type="search" placeholder={tr("Search people")} bind:value={filter} />
+  {#if ringable.length}
+    <div class="search">
+    <input
+      class="filter"
+      type="search"
+      placeholder={tr("Search people")}
+      aria-label={tr("Search people")}
+      autocomplete="off"
+      bind:this={field}
+      bind:value={filter}
+      onkeydown={(e) => {
+        // Enter rings the only match.
+        if (e.key === "Enter" && people.length === 1 && !busy(call.invites[people[0].user_id])) call.ringPerson(people[0].user_id);
+      }}
+    />
+    </div>
   {/if}
   {#each people as person (person.user_id)}
     {@const invite = call.invites[person.user_id]}
@@ -61,7 +96,15 @@
       </button>
     </div>
   {:else}
-    <p class="note">{call.people.length ? tr("Everyone in this chat is already in the call.") : tr("Loading…")}</p>
+    <p class="note">
+      {#if words.length && ringable.length}
+        {tr("Nobody here matches “{text}”.", { text: filter.trim() })}
+      {:else if call.people.length}
+        {tr("Everyone in this chat is already in the call.")}
+      {:else}
+        {tr("Loading…")}
+      {/if}
+    </p>
   {/each}
   <p class="hint">{tr("Only people in this chat can be rung. Apps other than AlwyChat don't say when they ring, so they stay at “Calling…”.")}</p>
 </div>
@@ -84,6 +127,9 @@
     box-shadow: 0 10px 40px rgb(0 0 0 / 0.45);
   }
   header {
+    position: relative;
+    z-index: 2;
+    background: var(--surface);
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -105,10 +151,18 @@
   .icon:focus-visible {
     background: var(--surface-2);
   }
+  /* Stays at the top while the list scrolls under it. */
+  .search {
+    position: sticky;
+    top: -12px;
+    z-index: 1;
+    margin: -12px 0 0;
+    padding: 12px 0 8px;
+    background: var(--surface);
+  }
   .filter {
     width: 100%;
     box-sizing: border-box;
-    margin-bottom: 8px;
     padding: 8px 12px;
     border: 1px solid var(--border);
     border-radius: 10px;

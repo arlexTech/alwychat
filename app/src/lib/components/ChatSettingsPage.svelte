@@ -29,6 +29,9 @@
   import CalendarHeart from "@lucide/svelte/icons/calendar-heart";
   import CountdownsPage from "./CountdownsPage.svelte";
   import CustomizePage from "./CustomizePage.svelte";
+  import ReactionListPage from "./ReactionListPage.svelte";
+  import { reactionChoices } from "$lib/stores/reactions.svelte";
+  import SmilePlus from "@lucide/svelte/icons/smile-plus";
   import MembersPage from "./MembersPage.svelte";
   import Search from "@lucide/svelte/icons/search";
   import { nav } from "$lib/stores/nav.svelte";
@@ -74,7 +77,7 @@
   // Seen before (or prefetched when the chat opened): shown at once, refreshed behind.
   // svelte-ignore state_referenced_locally
   let details = $state<RoomDetails | null>(peek<RoomDetails>(`details:${roomId}`) ?? null);
-  let sub = $state<"profile" | "members" | "nicknames" | "customize" | "privacy" | "dates" | null>(null);
+  let sub = $state<"profile" | "members" | "nicknames" | "customize" | "privacy" | "dates" | "reactions" | null>(null);
   $effect(() => {
     if (sub) return onBack(() => (sub = null));
   });
@@ -228,6 +231,11 @@
       <option value="left">{tr("Everyone on the left")}</option>
     </select>
   </div>
+  <button class="m-row" onclick={() => (sub = "reactions")}>
+    <span class="m-icon"><SmilePlus size={20} /></span>
+    <span class="m-text"><strong>{tr("Reactions")}</strong><small>{reactionChoices.for(roomId).join(" ")}{reactionChoices.chatChoice(roomId) ? "" : " · " + tr("same as everywhere")}</small></span>
+    <ChevronRight size={18} />
+  </button>
   <div class="m-row">
     <span class="m-icon"><MessageSquareX size={20} /></span>
     <span class="m-text"><strong>{tr("Deleted messages")}</strong><small>{tr("On this device")}</small></span>
@@ -294,6 +302,8 @@
 
 {#if sub === "customize"}
   <CustomizePage {roomId} onClose={() => (sub = null)} />
+{:else if sub === "reactions"}
+  <ReactionListPage {roomId} onClose={() => (sub = null)} />
 {:else if sub === "dates"}
   <CountdownsPage {roomId} onClose={() => (sub = null)} />
 {:else if sub === "privacy" && details}

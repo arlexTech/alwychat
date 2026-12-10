@@ -42,6 +42,7 @@
     last,
     showSender,
     quickReaction,
+    reactionChoices,
     onReact,
     onReply,
     onJumpTo,
@@ -74,6 +75,8 @@
     /** Group chats show names and avatars of others. */
     showSender: boolean;
     quickReaction: string;
+    /** The reactions offered first (the person's list for this chat). */
+    reactionChoices: string[];
     onReact: (key: string) => void;
     /** Their photo or name tapped (groups): open their profile. */
     onProfile?: (userId: string) => void;
@@ -129,7 +132,6 @@
   const seenBy = $derived(album?.at(-1)?.seen_by ?? msg.seen_by);
 
   const MENTION_LINK = /^https:\/\/matrix\.to\/#\/[@!#]/;
-  const QUICK = ["❤️", "😂", "😮", "😢", "😡", "👍"];
   /** Largest side of an image/video preview in the timeline, in CSS px. */
   const PREVIEW_MAX = 300;
 
@@ -662,7 +664,7 @@
       {/if}
       {#if pickerOpen}
         <div class="picker" transition:scale={{ duration: 140, start: 0.8 }}>
-          {#each QUICK as key (key)}
+          {#each reactionChoices as key (key)}
             <button onclick={() => react(key)}>{key}</button>
           {/each}
           <button class="more" class:on={anyEmoji} onclick={openAnyEmoji} aria-label={tr("Other reaction")}><Plus size={20} /></button>

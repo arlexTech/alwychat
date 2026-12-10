@@ -77,6 +77,10 @@ pub struct ChatListPrefs {
     pub space_order: Vec<String>,
     /// Groups of spaces (Discord's server folders), each with its spaces in order.
     pub space_groups: Vec<SpaceGroup>,
+    /// The reactions offered first under a message, everywhere (empty = the app's own list).
+    pub reactions: Vec<String>,
+    /// The same for single chats (wins over `reactions`).
+    pub room_reactions: HashMap<String, Vec<String>>,
 }
 
 /// A named group of top-level spaces in the Spaces tab.

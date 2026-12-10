@@ -152,6 +152,27 @@ pub(crate) type CallSignalHandler = Box<dyn Fn(CallSignal) + Send + Sync>;
 /// How long after our last heartbeat the server drops us from the call.
 const LEAVE_DELAY: Duration = Duration::from_secs(20);
 const HEARTBEAT: Duration = Duration::from_secs(8);
+/// A call membership counts for this long after `created_ts`; we push its `expires` back by as
+/// much before it runs out, as Element Call does. Without that, everyone (Element too) dropped
+/// someone from a call's member list after 4 hours although they were still talking.
+const MEMBERSHIP_LIFETIME_MS: u64 = 4 * 3600 * 1000;
+/// How long before expiry the membership is extended.
+const EXTEND_BEFORE_MS: u64 = 10 * 60 * 1000;
+
+/// `membership` with its `expires` pushed back if it runs out within [`EXTEND_BEFORE_MS`] of
+/// `now` (`created_ts` stays: it says when we joined). None: still fresh.
+fn extended(membership: &serde_json::Value, now: u64) -> Option<serde_json::Value> {
+    let created = membership.get("created_ts")?.as_u64()?;
+    let expires = membership.get("expires")?.as_u64()?;
+    if created.saturating_add(expires) > now.saturating_add(EXTEND_BEFORE_MS) {
+        return None;
+    }
+    // Far enough past the expiry to be fresh again (the computer may have slept for hours).
+    let needed = now.saturating_sub(created) + MEMBERSHIP_LIFETIME_MS;
+    let mut out = membership.clone();
+    out["expires"] = serde_json::json!(expires.max(needed));
+    Some(out)
+}
 
 /// What the webview needs to connect to the call's LiveKit room.
 #[derive(Debug, Clone, Serialize)]
@@ -261,7 +282,7 @@ impl crate::Core {
             "device_id": device,
             "membershipID": format!("{user}:{device}"),
             "created_ts": matrix_sdk::ruma::MilliSecondsSinceUnixEpoch::now(),
-            "expires": 4 * 3600 * 1000,
+            "expires": MEMBERSHIP_LIFETIME_MS,
             "focus_active": { "type": "livekit", "focus_selection": "oldest_membership" },
             "foci_preferred": [{
                 "type": "livekit",
@@ -971,7 +992,12 @@ async fn membership_gone(room: &Room, state_key: &str) -> bool {
 /// Keep pushing the delayed leave back while we're in the call. If the server sent it anyway
 /// (the computer slept, or the network was away for longer than the delay), everyone saw us
 /// leave while we're still connected: schedule a new one and publish our membership again.
-async fn heartbeat(room: Room, state_key: String, membership: serde_json::Value, delay: DelayId) {
+async fn heartbeat(
+    room: Room,
+    state_key: String,
+    mut membership: serde_json::Value,
+    delay: DelayId,
+) {
     if delay.lock().unwrap().is_none() {
         return;
     }
@@ -1005,6 +1031,13 @@ async fn heartbeat(room: Room, state_key: String, membership: serde_json::Value,
             *delay.lock().unwrap() = Some(new_id);
             absent = true;
         }
+        // Every 4 hours, push the membership's expiry back (published right below).
+        let now = u64::from(matrix_sdk::ruma::MilliSecondsSinceUnixEpoch::now().0);
+        if let Some(longer) = extended(&membership, now) {
+            info!(room = %room.room_id(), "extending our call membership");
+            membership = longer;
+            absent = true;
+        }
         if absent {
             match room
                 .send_state_event_raw(CALL_MEMBER, &state_key, membership.clone())
@@ -1023,6 +1056,25 @@ async fn heartbeat(room: Room, state_key: String, membership: serde_json::Value,
 #[cfg(test)]
 mod tests {
     use matrix_sdk::ruma::{UserId, serde::Raw};
+
+    #[test]
+    fn membership_expiry_is_pushed_back() {
+        use serde_json::json;
+        let h = 3600 * 1000u64;
+        let now = 1_800_000_000_000u64;
+        let m = json!({"created_ts": now - h, "expires": 4 * h, "device_id": "D"});
+        assert!(super::extended(&m, now).is_none());
+        let m =
+            json!({"created_ts": now - 4 * h + 5 * 60 * 1000, "expires": 4 * h, "device_id": "D"});
+        let longer = super::extended(&m, now).unwrap();
+        assert_eq!(longer["expires"], json!(8 * h - 5 * 60 * 1000));
+        assert_eq!(longer["created_ts"], m["created_ts"]);
+        assert_eq!(longer["device_id"], json!("D"));
+        // Slept past the expiry: fresh for another lifetime from now.
+        let m = json!({"created_ts": now - 10 * h, "expires": 4 * h});
+        assert_eq!(super::extended(&m, now).unwrap()["expires"], json!(14 * h));
+        assert!(super::extended(&json!({}), now).is_none());
+    }
 
     #[test]
     fn call_start_is_the_oldest_live_join() {

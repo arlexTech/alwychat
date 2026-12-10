@@ -1,4 +1,5 @@
 import { peek, remember } from "$lib/cache";
+import { stored } from "$lib/stored";
 import {
   getChatListPrefs,
   setChatListPrefs,
@@ -10,6 +11,8 @@ import {
   type SpaceInfo,
 } from "$lib/backend";
 
+const REACTIONS_KEY = "alwychat.reactions";
+
 /** A row of the Spaces tab: a space, or a group of spaces. */
 export type SpaceItem = { kind: "space"; space: SpaceInfo } | { kind: "group"; group: SpaceGroup; spaces: SpaceInfo[] };
 
@@ -17,7 +20,8 @@ export type SpaceItem = { kind: "space"; space: SpaceInfo } | { kind: "group"; g
 class Spaces {
   // Last run's list until the live one arrives (the Spaces tab never opens empty).
   list = $state<SpaceInfo[]>(peek<SpaceInfo[]>("spaces", true) ?? []);
-  prefs = $state<ChatListPrefs>({ show_space_chats: false, spaces: {}, rooms: {}, folders: [], space_order: [], space_groups: [] });
+  // The reaction lists are kept from the last run: they show before the saved copy is read.
+  prefs = $state<ChatListPrefs>({ show_space_chats: false, spaces: {}, rooms: {}, folders: [], space_order: [], space_groups: [], ...stored(REACTIONS_KEY, {}) });
   loaded = $state(!!peek<SpaceInfo[]>("spaces", true));
   /** Chat → the top-level spaces it's in. */
   #spacesOf = $derived.by(() => {
@@ -44,7 +48,16 @@ class Spaces {
   }
 
   #reload() {
-    getChatListPrefs().then((p) => (this.prefs = p), () => {});
+    getChatListPrefs().then((p) => (this.prefs = this.#keep(p)), () => {});
+  }
+
+  #keep(p: ChatListPrefs): ChatListPrefs {
+    try {
+      localStorage.setItem(REACTIONS_KEY, JSON.stringify({ reactions: p.reactions ?? [], room_reactions: p.room_reactions ?? {} }));
+    } catch {
+      /* read again next run */
+    }
+    return p;
   }
 
   /** The Spaces tab in its saved order: groups with their spaces, then spaces nobody placed yet
@@ -184,7 +197,7 @@ class Spaces {
       const next = await getChatListPrefs();
       change(next);
       await setChatListPrefs(next);
-      this.prefs = next;
+      this.prefs = this.#keep(next);
     } catch (e) {
       this.prefs = previous;
       throw e;

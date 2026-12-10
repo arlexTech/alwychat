@@ -44,6 +44,8 @@ const HANDWRITTEN: &[&str] = &[
     "call_alert",
     "location_notification",
     "log_ui_error",
+    "open_chat",
+    "close_chat",
     // Web only:
     "media_filename",
     "recent_log",
@@ -317,6 +319,39 @@ async fn handwritten(cmd: &str, args: &Args) -> Option<Reply> {
                 .await,
             )
         }
+        // The shell's versions also tell its other windows (chat bubbles); a page has one.
+        "open_chat" => {
+            let opened = async {
+                let room_id: String = args.get("roomId")?;
+                let focus: Option<String> = args.get("focus").unwrap_or(None);
+                let on_diffs: Channel<
+                    Vec<alwy_core::rooms::ListDiff<alwy_core::timeline::TimelineEntry>>,
+                > = args.channel("onDiffs")?;
+                let on_typing: Channel<Vec<String>> = args.channel("onTyping")?;
+                let on_style: Channel<alwy_core::custom::ChatStyle> = args.channel("onStyle")?;
+                let on_pins: Channel<alwy_core::pins::Pins> = args.channel("onPins")?;
+                core.open_chat(
+                    &room_id,
+                    move |diffs| {
+                        let _ = on_diffs.send(diffs);
+                    },
+                    move |names| {
+                        let _ = on_typing.send(names);
+                    },
+                    move |style| {
+                        let _ = on_style.send(style);
+                    },
+                    move |pins| {
+                        let _ = on_pins.send(pins);
+                    },
+                    focus.as_deref(),
+                )
+                .await
+                .map_err(error)
+            };
+            opened.await.map(|()| JsValue::UNDEFINED)
+        }
+        "close_chat" => fallible(core.close_chat()),
         "report_activity" => match args.get::<bool>("active") {
             Ok(active) => fallible(core.report_activity(active).await),
             Err(e) => Err(e),

@@ -276,10 +276,13 @@ mod tests {
         // Line breaks stay as they were (no extra blank line).
         assert_eq!(
             clean("users<br />\nhttps://a.example/x").as_deref(),
-            Some("users<br>\n<a href=\"https://a.example/x\" rel=\"noopener noreferrer\">https://a.example/x</a>")
+            Some(
+                "users<br>\n<a href=\"https://a.example/x\" rel=\"noopener noreferrer\">https://a.example/x</a>"
+            )
         );
         // Already a link, or code: unchanged.
-        let linked = "<a href=\"https://a.example/\" rel=\"noopener noreferrer\">https://a.example/</a>";
+        let linked =
+            "<a href=\"https://a.example/\" rel=\"noopener noreferrer\">https://a.example/</a>";
         assert_eq!(clean(linked).as_deref(), Some(linked));
         assert_eq!(
             clean("<code>https://a.example/</code>").as_deref(),

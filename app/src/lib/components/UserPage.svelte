@@ -54,7 +54,7 @@
   $effect(() => {
     userProfile(userId).then((p) => (profile = remember(`user:${userId}`, p))).catch(() => {});
     ignoredUsers().then((list) => (blocked = remember("blocked", list).some((u) => u.user_id === userId))).catch(() => {});
-    profiles.refresh([userId], true);
+    profiles.refresh([userId], 0);
   });
 
   const name = $derived(member?.name ?? profile?.name ?? userId);

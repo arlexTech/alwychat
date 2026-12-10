@@ -37,14 +37,16 @@
     select?: () => void;
   }
 
-  let { msg, quickReaction, actions, onClose }: {
+  let { msg, quickReaction, choices, actions, onClose }: {
     msg: MessageEntry;
     quickReaction: string;
+    /** The reactions offered first (the person's list for this chat). */
+    choices: string[];
     actions: Actions;
     onClose: () => void;
   } = $props();
 
-  const reactions = $derived([...new Set(["❤️", "😂", "😮", "😢", "😡", "👍", quickReaction])]);
+  const reactions = $derived([...new Set([...choices, quickReaction])]);
   /** "+": any emoji, from the full picker (replaces the actions list). */
   let anyEmoji = $state(false);
   const mine = $derived(new Set(msg.reactions.filter((r) => r.mine).map((r) => r.key)));

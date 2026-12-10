@@ -486,6 +486,8 @@ export interface MessageEntry {
   reply_to: ReplyPreview | null;
   reactions: Reaction[];
   send_state: "sending" | "failed" | null;
+  /** Still our local copy; once sent it carries the event ID the server's copy will have. */
+  local?: boolean;
   /** While a photo/video/file goes up: 0–1. */
   upload_progress: number | null;
   /** Not sent: these people (verified before) reset their encryption since. */
@@ -939,6 +941,10 @@ export interface ChatListPrefs {
   space_order: string[];
   /** Groups of spaces (Discord's server folders), each with its spaces in order. */
   space_groups: SpaceGroup[];
+  /** The reactions offered first under a message (empty = the app's own list). */
+  reactions?: string[];
+  /** The same for single chats (wins over `reactions`). */
+  room_reactions?: Record<string, string[]>;
 }
 
 /** A named group of top-level spaces in the Spaces tab. */
