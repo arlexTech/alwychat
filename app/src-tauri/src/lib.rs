@@ -2874,7 +2874,7 @@ fn launch_call(app: tauri::AppHandle) -> Option<CallLink> {
 }
 
 /// The chat whose notification launched the app, if any.
-/// Timing notes from the page (docs/perf.md): the log's time stamp says when, `ms` is since the
+/// Timing notes from the page: the log's time stamp says when, `ms` is since the
 /// page started.
 #[tauri::command]
 fn perf_mark(name: String, ms: f64) {

@@ -344,7 +344,7 @@
 
   onMount(() => {
     chatList.start(account.user_id);
-    // Timing for docs/perf.md: when the first chat rows are on screen (logged by the core).
+    // Timing: when the first chat rows are on screen (logged by the core).
     let marked = false;
     $effect.root(() => {
       $effect(() => {

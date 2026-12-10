@@ -29,7 +29,7 @@ alwychat/
 │  └─ NotificationService/        # iOS NSE: decrypts pushes via alwy-ffi
 ├─ dev/
 │  └─ docker-compose.yml          # local Synapse + LiveKit for tests (never test against prod)
-└─ docs/ (features.md, architecture.md, events.md, adr/)
+└─ docs/ (architecture.md, adr/, privacy policy, store listing)
 ```
 
 ## 3. Runtime data flow
