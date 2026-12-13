@@ -201,6 +201,9 @@ export const autostartGet = () => invoke<boolean>("autostart_get");
 export const autostartSet = (on: boolean) => invoke<void>("autostart_set", { on });
 /** The call's big picture in the system's full screen (Android: turns with the phone). */
 export const fullScreen = (on: boolean) => invoke<void>("full_screen", { on });
+/** Android app: the photo/video viewer is open, so a phone may turn sideways meanwhile. */
+export const viewerRotation = (on: boolean) =>
+  isAndroid && isTauri ? invoke<void>("viewer_rotation", { on }).catch(() => {}) : Promise.resolve();
 /** Android: the call's picture-in-picture window wide (screen share) or tall. */
 export const pipShape = (wide: boolean) => invoke<void>("pip_shape", { wide });
 /** Android: going home during a call opens picture-in-picture. */

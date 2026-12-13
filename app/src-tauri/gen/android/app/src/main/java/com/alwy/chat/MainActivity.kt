@@ -4,6 +4,7 @@ import android.app.PendingIntent
 import android.app.PictureInPictureParams
 import android.app.RemoteAction
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.drawable.Icon
@@ -47,6 +48,29 @@ class MainActivity : TauriActivity() {
     /** Going home during a call shrinks it into picture-in-picture (a setting, off by default:
      * the camera keeps running in the background without it). */
     @Volatile var pipEnabled = false
+
+    /** The photo/video viewer is open: on a phone it may turn with the phone (auto-rotate). */
+    @Volatile var viewerOpen = false
+    /** The call's big picture is in full screen: it turns with the phone, even with auto-rotate off. */
+    @Volatile var callFullScreen = false
+  }
+
+  /** Phones stay upright: a chat app sideways leaves a strip of chat under the keyboard. The
+   *  photo/video viewer follows the auto-rotate setting and a full-screen call always turns.
+   *  Tablets and unfolded foldables (smallest side 600 dp or more, Android's own line) turn
+   *  freely; folding switches back. Android ignores this in split screen and freeform windows. */
+  fun applyOrientation(config: Configuration = resources.configuration) {
+    requestedOrientation = when {
+      callFullScreen -> ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
+      config.smallestScreenWidthDp >= 600 -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+      viewerOpen -> ActivityInfo.SCREEN_ORIENTATION_FULL_USER
+      else -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+    }
+  }
+
+  override fun onConfigurationChanged(newConfig: Configuration) {
+    super.onConfigurationChanged(newConfig)
+    applyOrientation(newConfig)
   }
 
   /** The picture-in-picture window of a call: tall (wide for a screen), with mute and hang-up buttons. */
@@ -210,6 +234,7 @@ class MainActivity : TauriActivity() {
       navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
     )
     super.onCreate(savedInstanceState)
+    applyOrientation()
     // Our webview window (bubbles.rs makes one per activity).
     NativeBubble.window("MainActivity", id, "")
     Front.created(this)

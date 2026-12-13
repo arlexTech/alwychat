@@ -5,7 +5,6 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
-import android.content.pm.ActivityInfo
 import android.net.ConnectivityManager
 import android.net.Uri
 import android.app.NotificationManager
@@ -287,11 +286,22 @@ class SystemPlugin(private val first: Activity) : Plugin(first) {
       if (args.on) {
         controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         controller.hide(WindowInsetsCompat.Type.systemBars())
-        activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
       } else {
         controller.show(WindowInsetsCompat.Type.systemBars())
-        activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
       }
+      MainActivity.callFullScreen = args.on
+      Front.main?.applyOrientation()
+    }
+    invoke.resolve()
+  }
+
+  /** The photo/video viewer is open (on) or closed: on a phone it may then turn sideways. */
+  @Command
+  fun viewerRotation(invoke: Invoke) {
+    val args = invoke.parseArgs(FullScreenArgs::class.java)
+    activity.runOnUiThread {
+      MainActivity.viewerOpen = args.on
+      Front.main?.applyOrientation()
     }
     invoke.resolve()
   }

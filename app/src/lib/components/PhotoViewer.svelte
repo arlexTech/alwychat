@@ -4,6 +4,8 @@
   import { fade, scale } from "svelte/transition";
   import { mediaUrl, plainFileUrl } from "$lib/media";
   import { onBack } from "$lib/back.svelte";
+  import { onMount } from "svelte";
+  import { viewerRotation } from "$lib/backend";
 
   /** One profile photo full screen (someone's avatar, a chat's photo): the small version at once,
    * the original over it once loaded. Tap anywhere or back to close. */
@@ -11,6 +13,11 @@
 
   let full = $state(false);
   $effect(() => onBack(onClose));
+  // Phones stay upright except while a photo or video is open.
+  onMount(() => {
+    void viewerRotation(true);
+    return () => void viewerRotation(false);
+  });
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->

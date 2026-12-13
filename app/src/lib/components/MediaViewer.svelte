@@ -9,6 +9,7 @@
   import { eventMediaUrl, playableUrl } from "$lib/media";
   import { saveToGallery } from "$lib/save";
   import { onBack } from "$lib/back.svelte";
+  import { viewerRotation } from "$lib/backend";
   import { contextMenu } from "$lib/stores/menu.svelte";
   import { copyImage } from "$lib/menus";
   import Download from "@lucide/svelte/icons/download";
@@ -237,6 +238,11 @@
 
   // Android back closes the viewer, wherever it was opened from (chat, shared media…).
   onMount(() => onBack(() => onClose()));
+  // Phones stay upright except while a photo or video is open.
+  onMount(() => {
+    void viewerRotation(true);
+    return () => void viewerRotation(false);
+  });
 
   onMount(() => {
     const onKey = (e: KeyboardEvent) => {

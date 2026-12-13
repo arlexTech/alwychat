@@ -1147,6 +1147,24 @@ async fn background_camera(app: tauri::AppHandle, on: bool, front: bool) -> Resu
     }
 }
 
+/// Android: the photo/video viewer is open, so a phone may turn sideways while it is (the rest of
+/// the app stays upright on phones; MainActivity.applyOrientation).
+#[tauri::command]
+async fn viewer_rotation(app: tauri::AppHandle, on: bool) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    app.state::<android::System>()
+        .0
+        .run_mobile_plugin_async::<serde_json::Value>(
+            "viewerRotation",
+            serde_json::json!({ "on": on }),
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    #[cfg(not(target_os = "android"))]
+    let _ = (app, on);
+    Ok(())
+}
+
 /// The call's big picture in the system's full screen: Android hides the bars (and turns with
 /// the phone), computers make the window full screen.
 #[tauri::command]
@@ -3420,6 +3438,7 @@ pub fn run() {
             call_notification,
             pip_shape,
             full_screen,
+            viewer_rotation,
             pip_allowed,
             background_camera,
             autostart_get,

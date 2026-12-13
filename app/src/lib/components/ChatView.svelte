@@ -2595,6 +2595,16 @@
   :global(html.bubble) .attach.spare {
     display: none;
   }
+  /* Same on small phones (360 px wide): with camera and gallery beside it the field was a few
+     letters wide. */
+  .bar {
+    container-type: inline-size;
+  }
+  @container (max-width: 350px) {
+    .attach.spare {
+      display: none;
+    }
+  }
   .replying {
     display: flex;
     align-items: center;
