@@ -24,7 +24,8 @@
   $effect(() => {
     const el = canvas;
     if (!el) return;
-    const ctx = el.getContext("2d");
+    // Shows the picture it's given as it is (see nativeVideo.svelte.ts); a backdrop is drawn.
+    const screen = backdrop ? null : el.getContext("bitmaprenderer");
     let sourceW = 0;
     let sourceH = 0;
     let drawn = 0;
@@ -36,18 +37,21 @@
           sourceH = bitmap.height;
           onsize?.(bitmap.width, bitmap.height);
         }
-        if (backdrop) {
-          const now = performance.now();
-          if (now - drawn < BACKDROP_MS - 10) return;
-          drawn = now;
-          return drawBackdrop(el, bitmap, bitmap.width, bitmap.height);
-        }
-        if (el.width !== bitmap.width || el.height !== bitmap.height) {
-          el.width = bitmap.width;
-          el.height = bitmap.height;
-        }
-        ctx?.drawImage(bitmap, 0, 0);
+        if (!backdrop) return;
+        const now = performance.now();
+        if (now - drawn < BACKDROP_MS - 10) return;
+        drawn = now;
+        drawBackdrop(el, bitmap, bitmap.width, bitmap.height);
       },
+      take: screen
+        ? (bitmap) => {
+            if (el.width !== bitmap.width || el.height !== bitmap.height) {
+              el.width = bitmap.width;
+              el.height = bitmap.height;
+            }
+            screen.transferFromImageBitmap(bitmap);
+          }
+        : undefined,
     };
     let visible = false;
     const measure = () => {

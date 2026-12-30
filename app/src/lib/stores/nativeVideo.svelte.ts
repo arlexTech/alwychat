@@ -5,13 +5,18 @@
 // box showing it (`nativeCallViews`), so it makes pictures no larger than shown and none at all
 // for pictures nobody can see (window hidden, tile off screen). Blurred backdrops don't count:
 // they draw the same frames shrunk.
+//
+// The pictures are handed over to the canvases, not drawn on them: a drawn one is first copied to
+// the graphics card, and in some runs (it seems when a game started using the card) the copies
+// piled up: up to 765 MB of its memory for two 1080p pictures, instead of 155.
 
 import { nativeCallViews } from "$lib/backend";
 
-type Draw = (frame: ImageBitmap) => void;
-
 export type Viewer = {
-  draw: Draw;
+  /** Look at a frame (its size, a shrunk copy); it stays the store's. */
+  draw?: (frame: ImageBitmap) => void;
+  /** Be given a frame to keep: closing it is up to the viewer. */
+  take?: (frame: ImageBitmap) => void;
   /** Screen pixels of the box the picture is shown in, null while not on screen. */
   box: { width: number; height: number; cover: boolean } | null;
 };
@@ -20,7 +25,9 @@ export type Viewer = {
 const STEP = 64;
 
 class NativeVideoFrames {
-  #latest = new Map<string, ImageBitmap>();
+  /** The last frame of each key, as it came: a screen share that stands still sends no other one
+   * for a viewer that opens later. */
+  #latest = new Map<string, Blob>();
   #viewers = new Map<string, Set<Viewer>>();
   /** Keys being decoded: a frame arriving meanwhile replaces nothing (frames are dropped). */
   #busy = new Set<string>();
@@ -37,7 +44,8 @@ class NativeVideoFrames {
     if (this.#busy.has(key)) return;
     this.#busy.add(key);
     const generation = this.#generation;
-    createImageBitmap(new Blob([jpeg as BlobPart], { type: "image/jpeg" }))
+    const frame = new Blob([jpeg as BlobPart], { type: "image/jpeg" });
+    createImageBitmap(frame)
       .then((bitmap) => {
         const viewers = this.#viewers.get(key);
         if (generation !== this.#generation || !viewers?.size) {
@@ -45,27 +53,47 @@ class NativeVideoFrames {
           bitmap.close();
           return;
         }
-        this.#latest.get(key)?.close();
-        this.#latest.set(key, bitmap);
-        for (const v of viewers) v.draw(bitmap);
+        this.#latest.set(key, frame);
+        return this.#show(bitmap, [...viewers], () => generation === this.#generation);
       })
       .catch(() => {})
       .finally(() => this.#busy.delete(key));
   }
 
-  /** Draw `key`'s frames with `viewer.draw` (the latest one right away) until the returned stop. */
+  /** Give `bitmap` to these viewers: itself to one of them, copies to the others that keep it. */
+  async #show(bitmap: ImageBitmap, viewers: Viewer[], wanted: () => boolean) {
+    for (const v of viewers) v.draw?.(bitmap);
+    const takers = viewers.filter((v) => v.take);
+    try {
+      for (const v of takers.slice(1)) {
+        const copy = await createImageBitmap(bitmap);
+        if (wanted()) v.take!(copy);
+        else copy.close();
+      }
+    } finally {
+      if (takers.length && wanted()) takers[0].take!(bitmap);
+      else bitmap.close();
+    }
+  }
+
+  /** Show `key`'s frames in `viewer` (the latest one right away) until the returned stop. */
   watch(key: string, viewer: Viewer): () => void {
     const viewers = this.#viewers.get(key) ?? new Set();
     this.#viewers.set(key, viewers);
     viewers.add(viewer);
     const latest = this.#latest.get(key);
-    if (latest) viewer.draw(latest);
+    if (latest) {
+      // (Unless a newer one came while this one was decoded.)
+      const wanted = () => viewers.has(viewer) && this.#latest.get(key) === latest;
+      createImageBitmap(latest)
+        .then((bitmap) => (wanted() ? this.#show(bitmap, [viewer], wanted) : bitmap.close()))
+        .catch(() => {});
+    }
     this.changed();
     return () => {
       viewers.delete(viewer);
       if (!viewers.size) {
         this.#viewers.delete(key);
-        this.#latest.get(key)?.close();
         this.#latest.delete(key);
       }
       this.changed();
@@ -105,7 +133,6 @@ class NativeVideoFrames {
 
   clear() {
     this.#generation++;
-    for (const bitmap of this.#latest.values()) bitmap.close();
     this.#latest.clear();
   }
 }
